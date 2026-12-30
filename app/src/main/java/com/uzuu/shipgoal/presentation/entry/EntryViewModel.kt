@@ -27,7 +27,8 @@ class EntryViewModel @Inject constructor() : ViewModel() {
                 if (event.session == state.session) return null
                 EntryUiState(
                     session = event.session, original = event.initial,
-                    incoming = event.initial?.income ?: event.income
+                    incoming = event.initial?.income ?: event.income,
+                    walletId = event.initial?.walletId ?: event.defaultWallet ?: if (event.income) "bank" else "cash"
                 )
             }
 

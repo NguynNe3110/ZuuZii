@@ -4,12 +4,14 @@ import com.uzuu.shipgoal.domain.model.CheckpointOrderDecision
 import com.uzuu.shipgoal.domain.model.GoalRole
 import com.uzuu.shipgoal.domain.model.BankSuggestion
 import java.time.YearMonth
+import com.uzuu.shipgoal.domain.model.Wallet
 
 sealed interface LedgerUiEvent {
     data object ShowPeriodPicker : LedgerUiEvent
     data object DismissPeriodPicker : LedgerUiEvent
     data class SelectPeriod(val period: YearMonth) : LedgerUiEvent
     data class OpenTool(val dialog: LedgerToolDialog?) : LedgerUiEvent
+    data class SaveWallet(val original: Wallet?, val next: Wallet, val defaultId: String?, val driverId: String) : LedgerUiEvent
     data class CreateTransfer(
         val fromWalletId: String,
         val toWalletId: String,

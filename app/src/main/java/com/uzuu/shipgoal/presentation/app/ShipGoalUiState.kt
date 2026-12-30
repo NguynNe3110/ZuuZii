@@ -10,6 +10,7 @@ sealed interface AppOverlay {
         val initial: MoneyEntry?,
         val entries: List<MoneyEntry>,
         val wallets: List<Wallet> = DEFAULT_WALLETS,
+        val defaultWallet: String? = null,
         val saving: Boolean = false,
         val saveError: String? = null
     ) : AppOverlay

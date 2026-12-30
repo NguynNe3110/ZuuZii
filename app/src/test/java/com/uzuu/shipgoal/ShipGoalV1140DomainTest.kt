@@ -17,6 +17,50 @@ class ShipGoalV1140DomainTest {
     private val goal = CalculateGoalUseCase()
 
     @Test
+    fun openingAndRolesSurviveBackupWithoutIncome() {
+        val wallet = Wallet("new", "Ví riêng", openingBalance = -10000L)
+        val created = ShipGoalPersistedData().updateWallet(null, wallet, wallet.id, wallet.id, today.atTime(9, 25))
+        val data = BackupMapper.decodeJson(BackupMapper.encodeJson(created))
+        assertEquals(created, data)
+        assertEquals(wallet.id, data.entryWallet(false))
+        assertEquals(wallet.id, data.entryWallet(true))
+        assertEquals(wallet.id, data.goalSettings.driverWalletId)
+        assertTrue(data.entries().isEmpty())
+        assertEquals(CheckpointKind.OPENING, data.checkpoints.single().kind)
+        assertEquals(
+            -10000L,
+            computeWalletBalance(data.wallets.last(), data.entries(), data.transfers, data.checkpoints).balance
+        )
+    }
+
+    @Test
+    fun archivePreservesHistoryAndProtectsQuickWallet() {
+        val entry = MoneyEntry("item", today, "09:00", 20000L, false, "Ăn", "", walletId = "cash")
+        val data = ShipGoalPersistedData(records = listOf(entry))
+        val cash = data.wallets.single { it.id == "cash" }
+        val hidden = cash.copy(archived = true)
+        val now = today.atTime(10, 0)
+        val archived = data.updateWallet(cash, hidden, null, "driver", now)
+        assertNotEquals(cash.id, archived.entryWallet(false))
+        assertEquals(data.records, archived.records)
+        assertEquals(data, archived.updateWallet(hidden, cash, null, "driver", now))
+        val driver = data.wallets.single { it.id == "driver" }
+        assertEquals(data, data.updateWallet(driver, driver.copy(archived = true), null, "driver", now))
+        assertEquals(data, data.updateWallet(null, Wallet("other", cash.name), null, "driver", now))
+    }
+
+    @Test
+    fun zeroOpeningIsDifferentFromUnknown() {
+        val now = today.atTime(10, 0)
+        val data = ShipGoalPersistedData().updateWallet(null, Wallet("new", "Ví mới"), null, "driver", now)
+        val wallet = data.wallets.last()
+        assertFalse(computeWalletBalance(wallet, emptyList(), emptyList(), data.checkpoints).known)
+        assertEquals(data, data.updateWallet(wallet, wallet.copy(openingBalance = 0), null, "driver", now))
+        val zero = data.updateWallet(null, Wallet("zero", "Ví trống", openingBalance = 0), null, "driver", now)
+        assertTrue(computeWalletBalance(zero.wallets.last(), emptyList(), emptyList(), zero.checkpoints).known)
+    }
+
+    @Test
     fun fixedGoalDraftDoesNotChangeSavedSettings() {
         val state = com.uzuu.shipgoal.presentation.cockpit.CockpitUiState(
             draftMode = GoalMode.FIXED,
@@ -332,9 +376,14 @@ class ShipGoalV1140DomainTest {
         assertEquals(7L, matches.single().minuteDiff)
     }
 
-    @Test fun transferUsesSelectedDateAndChargesOnlyOneFee() {
-        val base = ShipGoalPersistedData(wallets = listOf(Wallet("a", "A", openingBalance = 100000L),
-            Wallet("b", "B", openingBalance = 0L)))
+    @Test
+    fun transferUsesSelectedDateAndChargesOnlyOneFee() {
+        val base = ShipGoalPersistedData(
+            wallets = listOf(
+                Wallet("a", "A", openingBalance = 100000L),
+                Wallet("b", "B", openingBalance = 0L)
+            )
+        )
         val move = TransferRecord("move", today.minusDays(1), "09:45", 30000L, 1000L, "a", "b", feeRecordId = "fee")
         val saved = update.transfer(base, move, today)
         val fee = saved.entries().single()
@@ -351,7 +400,8 @@ class ShipGoalV1140DomainTest {
         assertEquals(base, update.transfer(base, move.copy(fee = -1), today))
     }
 
-    @Test fun backdatedTransferMarksBothWalletsForReview() {
+    @Test
+    fun backdatedTransferMarksBothWalletsForReview() {
         val checkpoints = listOf("bank", "cash", "driver").map { WalletCheckpoint(it, it, "2026-12-29T11:30", 50000L) }
         val move = TransferRecord("t", today, "10:30", 15000L, fromWalletId = "bank", toWalletId = "cash")
         val saved = update.transfer(ShipGoalPersistedData(checkpoints = checkpoints), move, today)

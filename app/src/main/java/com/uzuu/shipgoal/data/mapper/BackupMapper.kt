@@ -31,6 +31,7 @@ internal object BackupMapper {
             put("mode", data.goalSettings.mode.id)
             put("fixedAmount", data.goalSettings.fixedAmount)
             put("driverWalletId", data.goalSettings.driverWalletId)
+            data.goalSettings.defaultWalletId?.let { put("defaultWalletId", it) }
         })
 
         val expensesArr = JSONArray()
@@ -201,7 +202,8 @@ internal object BackupMapper {
                 enabled = gsObj.optBoolean("enabled", true),
                 mode = GoalMode.fromId(gsObj.optString("mode", GoalMode.PLAN.id)),
                 fixedAmount = gsObj.optLong("fixedAmount", 300_000L).coerceAtLeast(0L),
-                driverWalletId = gsObj.optString("driverWalletId", "driver")
+                driverWalletId = gsObj.optString("driverWalletId", "driver"),
+                defaultWalletId = gsObj.optString("defaultWalletId").takeIf { it.isNotBlank() }
             )
         } else {
             GoalSettings()

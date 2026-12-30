@@ -18,7 +18,8 @@ data class GoalSettings(
     val enabled: Boolean = true,
     val mode: GoalMode = GoalMode.PLAN,
     val fixedAmount: Long = 300_000L,
-    val driverWalletId: String = "driver"
+    val driverWalletId: String = "driver",
+    val defaultWalletId: String? = null
 )
 
 data class GoalDaySnapshot(

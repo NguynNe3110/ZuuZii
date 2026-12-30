@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 sealed interface EntryUiEvent {
-    data class Open(val session: String, val initial: MoneyEntry?, val income: Boolean) : EntryUiEvent
+    data class Open(val session: String, val initial: MoneyEntry?, val income: Boolean, val defaultWallet: String? = null) : EntryUiEvent
     data class SelectType(val incoming: Boolean) : EntryUiEvent
     data class SelectCategory(val name: String) : EntryUiEvent
     data class EditCategoryName(val name: String) : EntryUiEvent

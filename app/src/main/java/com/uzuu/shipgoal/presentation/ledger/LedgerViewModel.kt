@@ -54,6 +54,11 @@ class LedgerViewModel @Inject constructor(
                 toolError.value = null
                 toolDialog.value = event.dialog
             }
+
+            is LedgerUiEvent.SaveWallet -> saveTool("Đã cập nhật ví") { data ->
+                data.updateWallet(event.original, event.next, event.defaultId, event.driverId, LocalDateTime.now())
+            }
+
             is LedgerUiEvent.CreateTransfer -> createTransfer(event)
             is LedgerUiEvent.ReconcileWallet -> reconcileWallet(event)
             is LedgerUiEvent.ResolveAmbiguous -> resolveAmbiguous(event)
@@ -79,23 +84,31 @@ class LedgerViewModel @Inject constructor(
                 val drafts = listOf(false, true).mapNotNull { incoming ->
                     val key = "${move.id}:$incoming"
                     if (data.suggestions.any { it.dedupKey == key }) return@mapNotNull null
-                    BankSuggestion("sug-${UUID.randomUUID()}", source.activeSourceId,
+                    BankSuggestion(
+                        "sug-${UUID.randomUUID()}", source.activeSourceId,
                         if (incoming) move.toWalletId else move.fromWalletId, move.amount, incoming,
                         move.date, move.time, reason = if (incoming) "Chuyển đến (mẫu)" else "Chuyển đi (mẫu)",
-                        dedupKey = key)
+                        dedupKey = key
+                    )
                 }
                 data.copy(suggestions = drafts + data.suggestions)
             }
+
             LedgerUiEvent.GenerateMockSuggestion -> generateMockSuggestion()
             is LedgerUiEvent.LinkSuggestion -> session.update { current ->
                 val next = current.changeLink(event.draft, event.config, event.target, event.revision, event.transfer)
                 if (next == current) feedback.show("Dữ liệu đã thay đổi. Hãy đối chiếu lại.")
                 next
             }
+
             LedgerUiEvent.DeleteMockSource -> session.update {
-                it.copy(suggestions = emptyList(), suggestionSource = SuggestionSourceConfig(
-                    configRevision = it.suggestionSource.configRevision + 1))
+                it.copy(
+                    suggestions = emptyList(), suggestionSource = SuggestionSourceConfig(
+                        configRevision = it.suggestionSource.configRevision + 1
+                    )
+                )
             }
+
             is LedgerUiEvent.CreateFromSuggestion -> createFromSuggestion(event)
             is LedgerUiEvent.IgnoreSuggestion -> ignoreSuggestion(event.suggestionId)
         }
@@ -194,17 +207,22 @@ class LedgerViewModel @Inject constructor(
 
     private fun generateMockSuggestion() {
         if (!session.data.value.suggestionSource.enabled) return
+        val bank = session.data.value.wallets.firstOrNull { it.icon == "bank" && !it.archived }
+        if (bank == null) {
+            toolError.value = "Cần một ví ngân hàng đang hoạt động để tạo gợi ý mẫu."
+            return
+        }
         val today = LocalDate.now()
         val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         val sug = BankSuggestion(
             id = "sug-${UUID.randomUUID()}",
             sourceId = "mock-bank",
-            walletId = "bank",
+            walletId = bank.id,
             amount = listOf(45_000L, 120_000L, 35_000L).random(),
             income = true,
             date = today,
             time = time,
-            reason = "Biến động số dư MB cá nhân (mẫu)"
+            reason = "Biến động số dư ngân hàng (mẫu)"
         )
         val source = session.data.value.suggestionSource
         session.update {
@@ -220,6 +238,11 @@ class LedgerViewModel @Inject constructor(
             ) return@update data
             val sug = data.suggestions.singleOrNull { it.id == suggestionId && it.status == SuggestionStatus.PENDING }
                 ?: return@update data
+            val walletId = sug.walletId ?: data.entryWallet(sug.income)
+            if (walletId == null || data.wallets.none { it.id == walletId && !it.archived }) {
+                toolError.value = "Khôi phục ví trước khi ghi giao dịch."
+                return@update data
+            }
             val entryId = "m-${UUID.randomUUID()}"
             val newEntry = MoneyEntry(
                 id = entryId,
@@ -230,7 +253,7 @@ class LedgerViewModel @Inject constructor(
                 category = if (sug.income) "Thu nhập" else "Chi tiêu",
                 note = sug.reason,
                 order = false,
-                walletId = sug.walletId ?: "bank",
+                walletId = walletId,
                 goalRole = GoalRole.NONE,
                 countsAsOrder = false
             )
@@ -277,6 +300,7 @@ class LedgerViewModel @Inject constructor(
             newer = months.lastOrNull { it > month },
             available = months,
             choosingPeriod = choosing,
+            wallets = data.wallets, settings = data.goalSettings,
             walletBalances = balances,
             legacyUnknownEntries = legacyUnknown,
             pendingSuggestions = pendingSug,

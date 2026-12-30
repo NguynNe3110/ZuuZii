@@ -67,7 +67,7 @@ private fun EntryRoute(
     LaunchedEffect(token) {
         focus.clearFocus()
         keyboard?.hide()
-        vm.onEvent(EntryUiEvent.Open(token, entry.initial, entry.income))
+        vm.onEvent(EntryUiEvent.Open(token, entry.initial, entry.income, entry.defaultWallet))
     }
     fun dispatch(event: EntryUiEvent) {
         if (entry.saving || vm.uiState.value.session != token) return

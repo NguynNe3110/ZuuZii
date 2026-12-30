@@ -184,3 +184,29 @@ fun computeWalletBalance(
         needsReview = (activeCp?.needsReview == true) || ambiguous.isNotEmpty()
     )
 }
+
+fun ShipGoalPersistedData.entryWallet(income: Boolean): String? {
+    val active = wallets.filterNot { it.archived }
+    val preferred = goalSettings.defaultWalletId ?: if (income) "bank" else "cash"
+    return active.firstOrNull { it.id == preferred }?.id ?: active.firstOrNull()?.id
+}
+
+fun ShipGoalPersistedData.updateWallet(original: Wallet?, next: Wallet,
+    defaultId: String?, driverId: String, now: LocalDateTime): ShipGoalPersistedData {
+    if (next.id.isBlank() || next.name.isBlank() || next.name.length > 40 ||
+        wallets.firstOrNull { it.id == next.id } != original ||
+        wallets.any { it.id != next.id && it.name.equals(next.name, ignoreCase = true) }) return this
+    if (original != null && (original.id != next.id || original.openingBalance != next.openingBalance ||
+            original.openingAt != next.openingAt)) return this
+    val at = now.withSecond(0).withNano(0).toString()
+    val opening = original == null && next.openingBalance != null
+    val wallet = if (opening) next.copy(openingAt = at) else next
+    val updated = if (original == null) wallets + wallet else wallets.map { if (it.id == wallet.id) wallet else it }
+    val active = updated.filterNot { it.archived }.map { it.id }
+    if (driverId !in active || (defaultId != null && defaultId !in active)) return this
+    if (wallet.archived && (wallet.id == goalSettings.driverWalletId || wallet.id == goalSettings.defaultWalletId)) return this
+    val marks = if (opening) checkpoints + WalletCheckpoint(java.util.UUID.randomUUID().toString(),
+        wallet.id, at, requireNotNull(wallet.openingBalance), kind = CheckpointKind.OPENING) else checkpoints
+    return copy(wallets = updated, checkpoints = marks,
+        goalSettings = goalSettings.copy(defaultWalletId = defaultId, driverWalletId = driverId))
+}

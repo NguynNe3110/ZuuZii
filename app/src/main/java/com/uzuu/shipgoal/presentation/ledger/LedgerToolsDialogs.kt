@@ -80,6 +80,7 @@ internal fun LedgerToolDialogs(
 ) {
     when (val dialog = state.toolDialog) {
         null -> Unit
+        is LedgerToolDialog.EditWallet -> WalletEditor(dialog.wallet, state, onEvent)
         LedgerToolDialog.Wallets -> WalletsDialog(state, onEvent)
         LedgerToolDialog.Transfer -> TransferDialog(state, onEvent)
         is LedgerToolDialog.Reconcile -> ReconcileDialog(state, dialog.walletId, onEvent)
@@ -99,7 +100,11 @@ private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit
                 Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                state.toolError?.let { Label(it, color = c.Danger, lines = 2) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FrameButton("Tạo ví mới", Modifier.weight(1f), small = true) {
+                        onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.EditWallet(null)))
+                    }
                     FrameButton("Chuyển ví", Modifier.weight(1f), primary = true, small = true) {
                         onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Transfer))
                     }
@@ -117,7 +122,8 @@ private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Label(wallet.name, 14, FontWeight.Bold, c.Text)
+                            WalletBadge(wallet)
+                            Label(wallet.name, 14, FontWeight.Bold, c.Text, Modifier.weight(1f).padding(start = 6.dp), lines = 2)
                             Label(
                                 when {
                                     res.ambiguousEntries.isNotEmpty() -> "Chưa rõ số dư"
@@ -173,14 +179,29 @@ private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit
                             }
                             if (mark.needsReview) Label("Cần kiểm tra lại khoảng này", 12, color = c.Amber)
                         }
-                        if (res.ambiguousEntries.isEmpty()) Row(
+                        if (wallet.id == state.settings.defaultWalletId) Label("Mặc định khi nhập", 12, color = c.Primary)
+                        if (wallet.id == state.settings.driverWalletId) Label("Ví nhận nhanh", 12, color = c.Primary)
+                        Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
                         ) {
-                            FrameButton("Đối soát", small = true) {
+                            FrameButton("Sửa ví", small = true) {
+                                onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.EditWallet(wallet)))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            if (res.ambiguousEntries.isEmpty()) FrameButton("Đối soát", small = true) {
                                 onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Reconcile(wallet.id)))
                             }
                         }
+                    }
+                }
+                val archived = state.wallets.filter { it.archived }
+                if (archived.isNotEmpty()) Label("Đã lưu trữ", 13, FontWeight.Bold)
+                archived.forEach { wallet ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Label(wallet.name, modifier = Modifier.weight(1f), lines = 2)
+                        TextButton(onClick = { onEvent(LedgerUiEvent.SaveWallet(wallet, wallet.copy(archived = false),
+                            state.settings.defaultWalletId, state.settings.driverWalletId)) }) { Text("Khôi phục") }
                     }
                 }
             }
@@ -406,6 +427,7 @@ private fun SuggestionsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> 
                 Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                state.toolError?.let { Label(it, color = c.Danger, lines = 3) }
                 Row(
                     Modifier.fillMaxWidth()
                         .background(c.SurfaceElevated, RoundedCornerShape(10.dp))

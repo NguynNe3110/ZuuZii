@@ -142,7 +142,8 @@ class ShipGoalViewModel @Inject constructor(
                 income = income,
                 initial = initial,
                 entries = session.ledger.value.entries,
-                wallets = session.data.value.wallets
+                wallets = session.data.value.wallets,
+                defaultWallet = session.data.value.entryWallet(income)
             )
         }
     }
