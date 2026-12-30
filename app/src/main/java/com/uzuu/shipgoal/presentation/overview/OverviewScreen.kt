@@ -75,6 +75,9 @@ private fun OverviewContent(
                 .clip(topCorners).background(c.Surface)
                 .outlineEdges(c, top = true))) {
                 OverviewHeader(state, palette, tone, inset, event)
+                com.uzuu.shipgoal.presentation.ledger.WalletFilter(state.wallets, state.selectedWallet) {
+                    event(OverviewUiEvent.SelectWallet(it))
+                }
                 DayGrid(state, palette, tone, Modifier.fillMaxWidth().padding(horizontal = inset + 1.dp)) { day ->
                     event(OverviewUiEvent.SelectDay(day))
                     if (split) scope.launch { scroll.scrollToItem(0) }

@@ -9,6 +9,7 @@ sealed interface LedgerToolDialog {
     data object Wallets : LedgerToolDialog
     data class EditWallet(val wallet: Wallet?) : LedgerToolDialog
     data object Transfer : LedgerToolDialog
+    data class EditTransfer(val original: TransferRecord) : LedgerToolDialog
     data class Reconcile(val walletId: String) : LedgerToolDialog
     data object Suggestions : LedgerToolDialog
     data object LegacyReview : LedgerToolDialog
@@ -22,6 +23,7 @@ data class LedgerUiState(
     val newer: YearMonth?,
     val available: List<YearMonth>,
     val choosingPeriod: Boolean,
+    val selectedWallet: String = "",
     val wallets: List<Wallet> = emptyList(),
     val settings: GoalSettings = GoalSettings(),
     val walletBalances: List<Pair<Wallet, WalletBalanceResult>> = emptyList(),

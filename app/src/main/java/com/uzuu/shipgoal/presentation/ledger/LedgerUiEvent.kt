@@ -7,11 +7,13 @@ import java.time.YearMonth
 import com.uzuu.shipgoal.domain.model.Wallet
 
 sealed interface LedgerUiEvent {
+    data class SelectWallet(val id: String) : LedgerUiEvent
     data object ShowPeriodPicker : LedgerUiEvent
     data object DismissPeriodPicker : LedgerUiEvent
     data class SelectPeriod(val period: YearMonth) : LedgerUiEvent
     data class OpenTool(val dialog: LedgerToolDialog?) : LedgerUiEvent
     data class SaveWallet(val original: Wallet?, val next: Wallet, val defaultId: String?, val driverId: String) : LedgerUiEvent
+    data class DeleteTransfer(val original: com.uzuu.shipgoal.domain.model.TransferRecord) : LedgerUiEvent
     data class CreateTransfer(
         val fromWalletId: String,
         val toWalletId: String,
@@ -19,7 +21,8 @@ sealed interface LedgerUiEvent {
         val fee: Long,
         val date: java.time.LocalDate,
         val time: java.time.LocalTime,
-        val note: String
+        val note: String,
+        val original: com.uzuu.shipgoal.domain.model.TransferRecord? = null
     ) : LedgerUiEvent
 
     data class ReconcileWallet(

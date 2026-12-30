@@ -13,5 +13,7 @@ data class OverviewUiState(
     val endExclusive: LocalDate,
     val report: PeriodReport,
     val choosingPeriod: Boolean,
+    val selectedWallet: String = "",
+    val wallets: List<com.uzuu.shipgoal.domain.model.Wallet> = emptyList(),
     val choosingMetric: Boolean
 )

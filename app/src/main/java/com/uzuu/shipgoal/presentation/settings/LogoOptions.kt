@@ -183,7 +183,7 @@ private fun PhotoDialog(
 }
 
 // Bound both the input size and decoded dimensions. ImageDecoder applies EXIF orientation.
-private fun readLogo(resolver: ContentResolver, uri: Uri): Bitmap {
+internal fun readLogo(resolver: ContentResolver, uri: Uri): Bitmap {
     val data = requireNotNull(resolver.openInputStream(uri)).use { stream ->
         val buffer = ByteArray(8192)
         val out = ByteArrayOutputStream()
@@ -204,7 +204,7 @@ private fun readLogo(resolver: ContentResolver, uri: Uri): Bitmap {
     }
 }
 
-private fun encodeLogo(bitmap: Bitmap, crop: Boolean, zoom: Float): String {
+internal fun encodeLogo(bitmap: Bitmap, crop: Boolean, zoom: Float): String {
     val side = (minOf(bitmap.width, bitmap.height) / zoom).roundToInt().coerceAtLeast(1)
     val result = if (!crop) bitmap else Bitmap.createBitmap(
         bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side

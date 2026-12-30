@@ -11,6 +11,7 @@ sealed interface OverviewUiEvent {
     data class SetAnnual(val annual: Boolean) : OverviewUiEvent
     data object PreviousPeriod : OverviewUiEvent
     data object NextPeriod : OverviewUiEvent
+    data class SelectWallet(val id: String) : OverviewUiEvent
     data object ShowPeriodPicker : OverviewUiEvent
     data object ShowMetricPicker : OverviewUiEvent
     data object DismissPicker : OverviewUiEvent

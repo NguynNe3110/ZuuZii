@@ -13,6 +13,46 @@ import java.time.LocalDate
 
 class ShipGoalV1140DomainTest {
     private val today = LocalDate.of(2026, 12, 29)
+    private val transfer = TransferRecord("t1", today, "10:00", 30000L, 1000L, "bank", "cash", feeRecordId = "fee")
+
+    @Test
+    fun transferEditAndDeletionKeepIndependentFeeAndRejectStaleRevision() {
+        val data = update.transfer(ShipGoalPersistedData(), transfer, today)
+        val edited = update.reviseTransfer(data, transfer, transfer.copy(amount = 40000), today)
+        assertEquals(2, edited.transfers.single().revision)
+        assertEquals(40000L, edited.transfers.single().amount)
+        assertEquals(data.entries(), edited.entries())
+        assertEquals(edited, update.reviseTransfer(edited, transfer, null, today))
+        val deleted = update.reviseTransfer(edited, edited.transfers.single(), null, today)
+        assertTrue(deleted.transfers.isEmpty())
+        assertEquals(1000L, deleted.entries().single().amount)
+    }
+
+    @Test
+    fun transferEditReturnsMismatchedSuggestionToInbox() {
+        val linked = BankSuggestion(
+            "s", "mock-bank", "bank", 30000L, false, today, "10:00",
+            status = SuggestionStatus.LINKED, linkedTransferId = transfer.id
+        )
+        val data = update.transfer(ShipGoalPersistedData(suggestions = listOf(linked)), transfer, today)
+        val edited = update.reviseTransfer(data, transfer, transfer.copy(amount = 40000), today)
+        assertEquals(SuggestionStatus.PENDING, edited.suggestions.single().status)
+        assertNull(edited.suggestions.single().linkedTransferId)
+    }
+
+    @Test
+    fun filteredReportExcludesPrincipalAndCountsFeeOnlyAtSource() {
+        val data = update.transfer(ShipGoalPersistedData(), transfer, today)
+        val ledger = com.uzuu.shipgoal.domain.usecase.Ledger(data.entries())
+        fun total(wallet: String) = ledger.forWallet(wallet).report(
+            today, today.plusDays(1),
+            com.uzuu.shipgoal.domain.usecase.Metric.SPENDING
+        ).total
+        assertEquals(1000L, total("bank"))
+        assertEquals(0L, total("cash"))
+        assertEquals(1000L, total(""))
+    }
+
     private val update = UpdateTransactionUseCase()
     private val goal = CalculateGoalUseCase()
 

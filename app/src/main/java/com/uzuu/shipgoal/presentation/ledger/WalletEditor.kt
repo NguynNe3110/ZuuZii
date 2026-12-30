@@ -1,6 +1,7 @@
 package com.uzuu.shipgoal.presentation.ledger
 
 import androidx.core.graphics.toColorInt
+import androidx.core.graphics.scale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,22 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.uzuu.shipgoal.domain.model.Wallet
 import java.util.UUID
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import com.uzuu.shipgoal.presentation.settings.readLogo
+import com.uzuu.shipgoal.presentation.settings.encodeLogo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val symbols = mapOf(
     "bank" to ("Ngân hàng" to Icons.Rounded.AccountBalance),
@@ -36,6 +53,22 @@ private val palette = mapOf(
 
 @Composable
 internal fun WalletBadge(wallet: Wallet) {
+    val image by produceState<Bitmap?>(null, wallet.photo) {
+        value = null
+        if (wallet.photo.length in 1..100000) value = withContext(Dispatchers.Default) {
+            runCatching {
+                val bytes = Base64.decode(wallet.photo, Base64.NO_WRAP)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth in 1..512 && bounds.outHeight in 1..512)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+            }.getOrNull()
+        }
+    }
+    image?.let {
+        Image(it.asImageBitmap(), null, Modifier.size(36.dp).clip(CircleShape))
+        return
+    }
     val tint = remember(wallet.color) {
         runCatching { Color(wallet.color.toColorInt()) }.getOrDefault(Color.Gray)
     }
@@ -52,6 +85,32 @@ internal fun WalletEditor(original: Wallet?, state: LedgerUiState, event: (Ledge
     var name by rememberSaveable { mutableStateOf(base.name) }
     var icon by rememberSaveable { mutableStateOf(base.icon) }
     var color by rememberSaveable { mutableStateOf(base.color) }
+    var photo by rememberSaveable { mutableStateOf(base.photo) }
+    var photoError by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            photoError = false
+            try {
+                photo = withContext(Dispatchers.IO) {
+                    val bitmap = readLogo(resolver, uri)
+                    val side = minOf(bitmap.width, bitmap.height)
+                    val square = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+                    encodeLogo(square.scale(96, 96), false, 1f)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                photoError = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val validColor = color.matches(Regex("#[0-9a-fA-F]{6}"))
     var opening by rememberSaveable { mutableStateOf("") }
     var default by rememberSaveable { mutableStateOf(state.settings.defaultWalletId == id) }
     var driver by rememberSaveable { mutableStateOf(state.settings.driverWalletId == id) }
@@ -59,7 +118,7 @@ internal fun WalletEditor(original: Wallet?, state: LedgerUiState, event: (Ledge
     val defaultId = if (default) id else state.settings.defaultWalletId?.takeUnless { it == id }
     val driverId = if (driver) id else state.settings.driverWalletId
     val draft = base.copy(
-        name = name.trim(), icon = icon, color = color,
+        name = name.trim(), icon = icon, color = color, photo = photo,
         openingBalance = original?.openingBalance ?: opening.toLongOrNull()
     )
     val dirty =
@@ -87,7 +146,7 @@ internal fun WalletEditor(original: Wallet?, state: LedgerUiState, event: (Ledge
                 Text("Biểu tượng", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     symbols.forEach { (key, item) ->
-                        IconToggleButton(icon == key, { icon = key }, Modifier.weight(1f)) {
+                        IconToggleButton(photo.isEmpty() && icon == key, { icon = key; photo = ""; photoError = false }, Modifier.weight(1f), enabled = !busy) {
                             Icon(
                                 item.second,
                                 item.first
@@ -95,6 +154,13 @@ internal fun WalletEditor(original: Wallet?, state: LedgerUiState, event: (Ledge
                         }
                     }
                 }
+                Row {
+                    TextButton(enabled = !busy, onClick = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }) { Text(if (busy) "Đang xử lý…" else if (photo.isEmpty()) "Chọn ảnh ví" else "Đổi ảnh") }
+                    if (photo.isNotEmpty()) TextButton(enabled = !busy, onClick = { photo = ""; photoError = false }) { Text("Bỏ ảnh") }
+                }
+                if (photoError) Text("Chọn ảnh JPEG, PNG hoặc WebP tối đa 5 MB.", color = MaterialTheme.colorScheme.error)
                 Text("Màu ví", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth()) {
                     palette.forEach { (hex, label) ->
@@ -113,6 +179,11 @@ internal fun WalletEditor(original: Wallet?, state: LedgerUiState, event: (Ledge
                         }
                     }
                 }
+                OutlinedTextField(color.removePrefix("#"), { raw ->
+                    val hex = raw.removePrefix("#")
+                    if (hex.length <= 6 && hex.all { it.digitToIntOrNull(16) != null }) color = "#" + hex.uppercase()
+                }, prefix = { Text("#") }, label = { Text("Màu tùy chỉnh · RRGGBB") },
+                    singleLine = true, isError = !validColor, modifier = Modifier.fillMaxWidth())
                 if (original == null) OutlinedTextField(
                     opening, {
                     if (it.matches(Regex("-?[0-9]{0,12}"))) opening = it
@@ -144,7 +215,7 @@ internal fun WalletEditor(original: Wallet?, state: LedgerUiState, event: (Ledge
         dismissButton = { TextButton(onClick = ::cancel) { Text("Hủy") } },
         confirmButton = {
             TextButton(
-                enabled = dirty && !duplicate && draft.name.isNotEmpty() && !invalidAmount,
+                enabled = !busy && validColor && dirty && !duplicate && draft.name.isNotEmpty() && !invalidAmount,
                 onClick = { event(LedgerUiEvent.SaveWallet(original, draft, defaultId, driverId)) }) { Text("Lưu ví") }
         })
     if (confirm != null) {
@@ -167,5 +238,19 @@ internal fun WalletEditor(original: Wallet?, state: LedgerUiState, event: (Ledge
                     ) else close()
                 }) { Text(if (archive) "Lưu trữ" else "Bỏ thay đổi") }
             })
+    }
+}
+
+@Composable
+internal fun WalletFilter(wallets: List<Wallet>, selected: String, select: (String) -> Unit) {
+    if (wallets.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected.isEmpty(), { select("") }, label = { Text("Tất cả ví") })
+        wallets.sortedBy { it.archived }.forEach { wallet ->
+            FilterChip(wallet.id == selected, { select(wallet.id) }, label = {
+                Text(wallet.name + if (wallet.archived) " · Đã lưu trữ" else "")
+            })
+        }
     }
 }

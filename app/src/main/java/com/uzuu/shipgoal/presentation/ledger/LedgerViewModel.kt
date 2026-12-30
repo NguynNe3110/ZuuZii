@@ -25,6 +25,7 @@ class LedgerViewModel @Inject constructor(
     private val feedback: Feedback,
     private val savedState: SavedStateHandle
 ) : ViewModel() {
+    private val wallet = savedState.getStateFlow("Ledger.wallet", "")
     private val period = savedState.getStateFlow(PERIOD, YearMonth.now().toString())
     private val choosing = savedState.getStateFlow(CHOOSING, false)
     private var savingTool = false
@@ -32,9 +33,10 @@ class LedgerViewModel @Inject constructor(
     private val toolDialog = MutableStateFlow<LedgerToolDialog?>(null)
 
     val uiState: StateFlow<LedgerUiState> = combine(
-        session.ledger, session.data, period, choosing, toolDialog
+        session.ledger, session.data, period, choosing, combine(toolDialog, wallet) { dialog, id -> dialog to id }
     ) { ledger, data, period, choosing, dialog ->
-        stateFor(ledger, data, period, choosing, dialog)
+        val id = dialog.second.takeIf { key -> data.wallets.any { it.id == key } }.orEmpty()
+        stateFor(ledger.forWallet(id), data, period, choosing, dialog.first).copy(selectedWallet = id)
     }.combine(toolError) { state, error -> state.copy(toolError = error) }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000),
         stateFor(session.ledger.value, session.data.value, period.value, choosing.value, null)
@@ -42,6 +44,7 @@ class LedgerViewModel @Inject constructor(
 
     fun onEvent(event: LedgerUiEvent) {
         when (event) {
+            is LedgerUiEvent.SelectWallet -> savedState["Ledger.wallet"] = event.id
             LedgerUiEvent.ShowPeriodPicker -> savedState[CHOOSING] = true
             LedgerUiEvent.DismissPeriodPicker -> savedState[CHOOSING] = false
             is LedgerUiEvent.SelectPeriod -> {
@@ -59,6 +62,9 @@ class LedgerViewModel @Inject constructor(
                 data.updateWallet(event.original, event.next, event.defaultId, event.driverId, LocalDateTime.now())
             }
 
+            is LedgerUiEvent.DeleteTransfer -> saveTool("Đã xóa chuyển ví", null) { data ->
+                transactions.reviseTransfer(data, event.original, null, LocalDate.now())
+            }
             is LedgerUiEvent.CreateTransfer -> createTransfer(event)
             is LedgerUiEvent.ReconcileWallet -> reconcileWallet(event)
             is LedgerUiEvent.ResolveAmbiguous -> resolveAmbiguous(event)
@@ -114,13 +120,13 @@ class LedgerViewModel @Inject constructor(
         }
     }
 
-    private fun saveTool(message: String, change: (ShipGoalPersistedData) -> ShipGoalPersistedData) {
+    private fun saveTool(message: String, destination: LedgerToolDialog? = LedgerToolDialog.Wallets, change: (ShipGoalPersistedData) -> ShipGoalPersistedData) {
         if (savingTool) return
         savingTool = true
         toolError.value = null
         session.update(onSaved = {
             savingTool = false
-            toolDialog.value = LedgerToolDialog.Wallets
+            toolDialog.value = destination
             feedback.show(message)
         }, onFailure = {
             savingTool = false
@@ -137,12 +143,18 @@ class LedgerViewModel @Inject constructor(
 
     private fun createTransfer(event: LedgerUiEvent.CreateTransfer) {
         val transfer = TransferRecord(
-            id = UUID.randomUUID().toString(), date = event.date,
+            id = event.original?.id ?: UUID.randomUUID().toString(), date = event.date,
             time = event.time.format(DateTimeFormatter.ofPattern("HH:mm")),
             amount = event.amount, fee = event.fee, fromWalletId = event.fromWalletId,
             toWalletId = event.toWalletId, note = event.note.trim().ifBlank { "Chuyển ví" },
             feeRecordId = if (event.fee > 0) UUID.randomUUID().toString() else null
         )
+        if (event.original != null) {
+            saveTool("Đã sửa chuyển ví", null) { data ->
+                transactions.reviseTransfer(data, event.original, transfer, LocalDate.now())
+            }
+            return
+        }
         saveTool("Đã ghi nhận chuyển ví " + formatVnd(event.amount)) { data ->
             transactions.transfer(data, transfer, LocalDate.now())
         }
@@ -285,7 +297,10 @@ class LedgerViewModel @Inject constructor(
         val today = LocalDate.now()
         val current = YearMonth.from(today)
         val month = YearMonth.parse(selected).coerceAtMost(current)
-        val months = (ledger.months + current).distinct().sortedDescending()
+        val transferMonths = data.transfers.filter {
+            wallet.value.isEmpty() || wallet.value == it.fromWalletId || wallet.value == it.toWalletId
+        }.map { YearMonth.from(it.date) }
+        val months = (ledger.months + transferMonths + current).distinct().sortedDescending()
         val entries = data.entries()
         val balances = data.wallets.filter { !it.archived }.map { w ->
             w to computeWalletBalance(w, entries, data.transfers, data.checkpoints)

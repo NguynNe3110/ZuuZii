@@ -5,6 +5,7 @@ import com.uzuu.shipgoal.domain.repository.AppearanceRepository
 import com.uzuu.shipgoal.domain.repository.ShipGoalRepository
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -160,6 +161,29 @@ class UpdateTransactionUseCase @Inject constructor() {
         val feeId = move.feeRecordId ?: return next
         return invoke(next, MoneyEntry(feeId, move.date, move.time, move.fee, false,
             "Phí chuyển", "Phí chuyển ví", walletId = move.fromWalletId), today)
+    }
+
+    // The fee is an independent spending entry, even after deleting its transfer.
+    fun reviseTransfer(data: ShipGoalPersistedData, old: TransferRecord, draft: TransferRecord?, today: LocalDate): ShipGoalPersistedData {
+        if (data.transfers.singleOrNull { it.id == old.id } != old) return data
+        val next = draft?.let {
+            if (it.id != old.id || it.amount !in 1..999_999_999_999L || it.date > today ||
+                it.fromWalletId == it.toWalletId || runCatching { LocalTime.parse(it.time) }.isFailure ||
+                listOf(it.fromWalletId, it.toWalletId).any { id -> data.wallets.none { w -> w.id == id && !w.archived } }) return data
+            it.copy(revision = old.revision + 1, fee = old.fee, feeRecordId = old.feeRecordId)
+        }
+        val financial = next == null || next.copy(note = old.note, revision = old.revision) != old
+        var result = data.copy(transfers = data.transfers.mapNotNull { if (it.id == old.id) next else it })
+        if (!financial) return result
+        for (move in listOfNotNull(old, next)) {
+            for (wallet in listOf(move.fromWalletId, move.toWalletId)) {
+                result = markAffectedCheckpoints(result, move.id, wallet, toMinuteStamp(move.date, move.time))
+            }
+        }
+        return result.copy(suggestions = data.suggestions.map {
+            if (it.linkedTransferId == old.id && (next == null || !it.matches(next)))
+                it.copy(status = SuggestionStatus.PENDING, linkedTransferId = null) else it
+        })
     }
 
     private fun markAffectedCheckpoints(

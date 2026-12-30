@@ -20,15 +20,21 @@ class OverviewViewModel @Inject constructor(
     session: ShipGoalSession,
     private val savedState: SavedStateHandle
 ) : ViewModel() {
+    private val wallet = savedState.getStateFlow("Overview.wallet", "")
     private val selected = savedState.getStateFlow(DAY, LocalDate.now().toEpochDay())
     private val annual = savedState.getStateFlow(ANNUAL, false)
     private val metric = savedState.getStateFlow(METRIC, Metric.SPENDING.name)
     private val picker = savedState.getStateFlow(PICKER, "")
 
+    private val scoped = combine(session.ledger, session.data, wallet) { ledger, data, id ->
+        val selectedId = id.takeIf { key -> data.wallets.any { it.id == key } }.orEmpty()
+        Triple(ledger.forWallet(selectedId), data.wallets, selectedId)
+    }
+
     val uiState: StateFlow<OverviewUiState> = combine(
-        session.ledger, selected, annual, metric, picker
+        scoped, selected, annual, metric, picker
     ) { ledger, selected, annual, metric, picker ->
-        stateFor(ledger, selected, annual, metric, picker)
+        stateFor(ledger.first, selected, annual, metric, picker).copy(wallets = ledger.second, selectedWallet = ledger.third)
     }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000),
         stateFor(session.ledger.value, selected.value, annual.value, metric.value, picker.value)
@@ -36,6 +42,7 @@ class OverviewViewModel @Inject constructor(
 
     fun onEvent(event: OverviewUiEvent) {
         when (event) {
+            is OverviewUiEvent.SelectWallet -> savedState["Overview.wallet"] = event.id
             OverviewUiEvent.ShowMetricPicker -> savedState[PICKER] = METRIC
             OverviewUiEvent.ShowPeriodPicker -> savedState[PICKER] = DAY
             OverviewUiEvent.DismissPicker -> savedState[PICKER] = ""

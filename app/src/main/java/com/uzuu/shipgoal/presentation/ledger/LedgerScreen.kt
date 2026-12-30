@@ -67,6 +67,11 @@ private fun LedgerContent(
     val period = state.period
     val totals = state.month.totals
     val days = state.month.days
+    val moves = remember(state.transfers, period, state.selectedWallet) {
+        state.transfers.filter { YearMonth.from(it.date) == period &&
+            (state.selectedWallet.isEmpty() || state.selectedWallet == it.fromWalletId || state.selectedWallet == it.toWalletId)
+        }.groupBy { it.date }
+    }
 
     BoxWithConstraints(
         modifier.fillMaxSize().padding(horizontal = 14.dp),
@@ -114,6 +119,7 @@ private fun LedgerContent(
         val header: @Composable () -> Unit = {
             Column {
                 LedgerHeader(period, totals) { onEvent(LedgerUiEvent.ShowPeriodPicker) }
+                WalletFilter(state.wallets, state.selectedWallet) { onEvent(LedgerUiEvent.SelectWallet(it)) }
                 LedgerToolBar(state, onEvent)
             }
         }
@@ -129,18 +135,35 @@ private fun LedgerContent(
                         top = if (split) 0.dp else with(density) { height.toDp() }, bottom = 32.dp
                     )
                 ) {
-                    if (days.isEmpty()) item {
+                    if (days.isEmpty() && moves.isEmpty()) item {
                         Text(
-                            "Tháng này chưa có giao dịch. Nhấn + để ghi thu hoặc chi.",
+                            if (state.selectedWallet.isEmpty()) "Tháng này chưa có giao dịch. Nhấn + để ghi thu hoặc chi."
+                            else "Ví này chưa có thu chi trong tháng. Chọn Tất cả ví để xem toàn bộ.",
                             Modifier.padding(20.dp), color = c.TextMuted, style = MaterialTheme.typography.bodyMedium
                         )
                     }
-                    days.forEach { (day, transactions) ->
+                    (days.keys + moves.keys).sortedDescending().forEach { day ->
+                        val transactions = days[day] ?: com.uzuu.shipgoal.domain.usecase.LedgerDay(emptyList())
                         item(key = day.toString()) {
                             DayHeading(if (day == today) "Hôm nay" else day.moneyLabel(), transactions.totals)
                         }
-                        items(transactions.entries, key = { "row:${it.order}:${it.id}" }) {
-                            TransactionLine(it, timeline = true, onEdit)
+                        val rows = transactions.entries.map { it.time to it.id } + moves[day].orEmpty().map { it.time to it.id }
+                        val entries = transactions.entries.associateBy { it.id }
+                        val transfers = moves[day].orEmpty().associateBy { it.id }
+                        items(rows.sortedByDescending { it.first }, key = { "row:" + it.second }) { (_, id) ->
+                            val entry = entries[id]
+                            if (entry != null) TransactionLine(entry, timeline = true, onEdit)
+                            else transfers[id]?.let { move ->
+                                fun name(key: String) = state.wallets.find { it.id == key }?.name ?: "Ví cũ"
+                                Row(Modifier.fillMaxWidth().press { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.EditTransfer(move))) }
+                                    .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Label(move.time + " · " + move.note.ifBlank { "Chuyển ví" }, 13, FontWeight.SemiBold)
+                                        Label(name(move.fromWalletId) + " → " + name(move.toWalletId), 12, color = c.TextMuted, lines = 2)
+                                    }
+                                    Label(formatVnd(move.amount), 14, FontWeight.Bold, c.Primary)
+                                }
+                            }
                         }
                     }
                 }

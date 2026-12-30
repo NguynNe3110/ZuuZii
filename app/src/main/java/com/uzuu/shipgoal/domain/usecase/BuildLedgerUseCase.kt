@@ -38,6 +38,7 @@ class Ledger(val entries: List<MoneyEntry>) {
         LedgerMonth(group.associate { it.key to it.value })
     }
     val months = periods.keys.sortedDescending()
+    fun forWallet(id: String) = if (id.isEmpty()) this else Ledger(entries.filter { it.walletId == id })
     fun month(period: YearMonth) = periods[period] ?: LedgerMonth(emptyMap())
 
     fun report(start: LocalDate, endExclusive: LocalDate, metric: Metric): PeriodReport {

@@ -82,6 +82,7 @@ internal fun LedgerToolDialogs(
         null -> Unit
         is LedgerToolDialog.EditWallet -> WalletEditor(dialog.wallet, state, onEvent)
         LedgerToolDialog.Wallets -> WalletsDialog(state, onEvent)
+        is LedgerToolDialog.EditTransfer -> TransferDialog(state, onEvent, dialog.original)
         LedgerToolDialog.Transfer -> TransferDialog(state, onEvent)
         is LedgerToolDialog.Reconcile -> ReconcileDialog(state, dialog.walletId, onEvent)
         LedgerToolDialog.Suggestions -> SuggestionsDialog(state, onEvent)
@@ -215,37 +216,44 @@ private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit
 }
 
 @Composable
-private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
+private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit, old: TransferRecord? = null) {
     val c = ShipColors
     val wallets = state.walletBalances.map { it.first }
     val context = LocalContext.current
-    val initialDay = rememberSaveable { state.today.toEpochDay() }
-    val initialMinute = rememberSaveable { LocalTime.now().toSecondOfDay() / 60 }
+    val initialDay = rememberSaveable { (old?.date ?: state.today).toEpochDay() }
+    val initialMinute = rememberSaveable { (old?.let { toMinuteStamp(it.date, it.time).toLocalTime() } ?: LocalTime.now()).toSecondOfDay() / 60 }
     var epoch by rememberSaveable { mutableLongStateOf(initialDay) }
     var minute by rememberSaveable { mutableIntStateOf(initialMinute) }
     val date = LocalDate.ofEpochDay(epoch)
     val time = LocalTime.ofSecondOfDay(minute * 60L)
     var discard by rememberSaveable { mutableStateOf(false) }
-    var fromId by rememberSaveable { mutableStateOf(wallets.firstOrNull()?.id ?: "driver") }
-    var toId by rememberSaveable { mutableStateOf(wallets.getOrNull(1)?.id ?: "bank") }
-    var amountDigits by rememberSaveable { mutableStateOf("") }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    val from = old?.fromWalletId ?: wallets.firstOrNull()?.id.orEmpty()
+    val to = old?.toWalletId ?: wallets.getOrNull(1)?.id.orEmpty()
+    var fromId by rememberSaveable { mutableStateOf(from) }
+    var toId by rememberSaveable { mutableStateOf(to) }
+    var amountDigits by rememberSaveable { mutableStateOf(old?.amount?.toString().orEmpty()) }
     var feeDigits by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf(old?.note.orEmpty()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-
-    fun close() = onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets))
-    fun cancel() {
-        if (fromId != wallets.firstOrNull()?.id || toId != wallets.getOrNull(1)?.id ||
-            epoch != initialDay || minute != initialMinute || amountDigits.isNotEmpty() ||
-            feeDigits.isNotEmpty() || note.isNotBlank()) discard = true else close()
-    }
+    val dirty = fromId != from || toId != to || epoch != initialDay || minute != initialMinute ||
+        amountDigits.toLongOrNull() != old?.amount || feeDigits.isNotEmpty() || note.trim() != old?.note.orEmpty()
+    fun close() = onEvent(LedgerUiEvent.OpenTool(if (old == null) LedgerToolDialog.Wallets else null))
+    fun cancel() { if (dirty) discard = true else close() }
+    if (deleting && old != null) AlertDialog(onDismissRequest = { deleting = false },
+        title = { Text("Xóa chuyển ví?") },
+        text = { Text("Xóa tiền chuyển ở cả hai ví. Phí đã ghi riêng vẫn còn trong sổ.") },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Hủy") } },
+        confirmButton = { TextButton(onClick = { deleting = false; onEvent(LedgerUiEvent.DeleteTransfer(old)) }) {
+            Text("Xóa chuyển ví", color = c.Danger)
+        } })
     if (discard) AlertDialog(onDismissRequest = { discard = false },
         title = { Text("Bỏ bản chuyển ví?") },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("Tiếp tục nhập") } },
         confirmButton = { TextButton(onClick = ::close) { Text("Bỏ bản nhập", color = c.Danger) } })
     AlertDialog(
         onDismissRequest = ::cancel,
-        title = { Label("Chuyển tiền giữa ví", 16, FontWeight.Bold, c.Text) },
+        title = { Label(if (old == null) "Chuyển tiền giữa ví" else "Sửa chuyển ví", 16, FontWeight.Bold, c.Text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("Từ ví", 12, FontWeight.SemiBold, c.TextMuted)
@@ -274,7 +282,7 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                if (old == null) OutlinedTextField(
                     value = feeDigits,
                     onValueChange = { feeDigits = it.filter(Char::isDigit).take(12); error = null },
                     label = { Label("Phí chuyển (đ, tùy chọn)", 12, color = c.TextMuted) },
@@ -301,9 +309,10 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
                     val projected = remember(state, amount, fee, date, time, fromId, toId) {
                         val base = ShipGoalPersistedData(wallets = wallets, records = state.allEntries,
                             transfers = state.transfers, checkpoints = state.checkpoints)
-                        val move = TransferRecord("preview", date, time.toString(), amount, fee, fromId, toId,
+                        val move = TransferRecord(old?.id ?: "preview", date, time.toString(), amount, fee, fromId, toId,
                             feeRecordId = if (fee > 0) "preview-fee" else null)
-                        UpdateTransactionUseCase().transfer(base, move, state.today)
+                        if (old == null) UpdateTransactionUseCase().transfer(base, move, state.today)
+                        else UpdateTransactionUseCase().reviseTransfer(base, old, move, state.today)
                     }
                     Label("Tổng trừ: " + formatVnd(amount + fee), 13, FontWeight.Bold, c.Text)
                     state.walletBalances.filter { it.first.id == fromId || it.first.id == toId }.forEach { (wallet, before) ->
@@ -324,6 +333,7 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (old != null) TextButton(onClick = { deleting = true }) { Text("Xóa chuyển ví", color = c.Danger) }
                 (error ?: state.toolError)?.let { Label(it, 12, color = c.Danger) }
             }
         },
@@ -331,16 +341,17 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
             TextButton(onClick = ::cancel) { Label("Quay lại", 13, color = c.TextMuted) }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = old == null || dirty, onClick = {
                 val amt = amountDigits.toLongOrNull() ?: 0L
                 val fee = feeDigits.toLongOrNull() ?: 0L
                 when {
+                    wallets.none { it.id == fromId } || wallets.none { it.id == toId } -> error = "Chọn hai ví đang hoạt động."
                     fromId == toId -> error = "Ví nguồn và ví đích phải khác nhau."
                     amt <= 0L -> error = "Nhập số tiền chuyển hợp lệ."
-                    else -> onEvent(LedgerUiEvent.CreateTransfer(fromId, toId, amt, fee, date, time, note))
+                    else -> onEvent(LedgerUiEvent.CreateTransfer(fromId, toId, amt, fee, date, time, note, old))
                 }
             }) {
-                Label("Xác nhận", 13, FontWeight.Bold, c.Primary)
+                Label(if (old == null) "Xác nhận" else "Lưu thay đổi", 13, FontWeight.Bold, c.Primary)
             }
         }
     )
