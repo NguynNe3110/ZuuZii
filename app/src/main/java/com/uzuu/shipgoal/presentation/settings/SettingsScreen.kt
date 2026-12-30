@@ -60,12 +60,15 @@ fun SettingsScreen(
     target: Long,
     onPreview: () -> Unit,
     onBackup: () -> Unit,
+    onGoals: () -> Unit,
+    onWallets: () -> Unit,
+    onSuggestions: () -> Unit,
     onToast: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    SettingsContent(state, viewModel::onEvent, earned, target, onPreview, onBackup, onToast, modifier)
+    SettingsContent(state, viewModel::onEvent, earned, target, onPreview, onBackup, onGoals, onWallets, onSuggestions, onToast, modifier)
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -77,6 +80,9 @@ internal fun SettingsContent(
     target: Long,
     onPreview: () -> Unit,
     onBackup: () -> Unit,
+    onGoals: () -> Unit,
+    onWallets: () -> Unit,
+    onSuggestions: () -> Unit,
     onToast: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -95,6 +101,10 @@ internal fun SettingsContent(
         TextButton(onClick = { onEvent(SettingsUiEvent.ResetAppearance) }, modifier = Modifier.fillMaxWidth()) {
             Text("Khôi phục giao diện mặc định")
         }
+        SectionTitle("Thu nhập và ví")
+        FrameButton("Mục tiêu thu nhập ngày", Modifier.fillMaxWidth()) { onGoals() }
+        FrameButton("Gợi ý ngân hàng · Mô phỏng", Modifier.fillMaxWidth()) { onSuggestions() }
+        FrameButton("Ví và đối soát", Modifier.fillMaxWidth()) { onWallets() }
         SectionTitle("Dữ liệu")
         OutlinedButton(
             onClick = onBackup, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

@@ -38,7 +38,7 @@ import com.uzuu.shipgoal.core.navigation.TransactionMenuState
 import com.uzuu.shipgoal.core.navigation.TransactionMenu
 import com.uzuu.shipgoal.presentation.expenses.*
 import com.uzuu.shipgoal.presentation.cockpit.*
-import com.uzuu.shipgoal.presentation.ledger.LedgerScreen
+import com.uzuu.shipgoal.presentation.ledger.*
 import com.uzuu.shipgoal.presentation.overview.OverviewScreen
 import com.uzuu.shipgoal.presentation.entry.EntryHost
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,6 +50,10 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val cockpit: CockpitViewModel = hiltViewModel()
     val expenses: ExpensesViewModel = hiltViewModel()
+    val ledger: LedgerViewModel = hiltViewModel()
+    val ledgerState by ledger.uiState.collectAsStateWithLifecycle()
+    val cockpitState by cockpit.uiState.collectAsStateWithLifecycle()
+    fun openTool(dialog: LedgerToolDialog) = ledger.onEvent(LedgerUiEvent.OpenTool(dialog))
     val event = viewModel::onEvent
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
@@ -154,7 +158,7 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
                             composable(Destination.Plan.name) {
                                 ExpensesRoute(expenses, wide, innerPadding)
                             }
-                            composable(Destination.Ledger.name) { LedgerScreen(::edit, body) }
+                            composable(Destination.Ledger.name) { LedgerScreen(::edit, body, ledger) }
                             composable(Destination.Overview.name) { OverviewScreen(::edit, body) }
                             composable(Destination.Settings.name) {
                                 SettingsScreen(
@@ -170,6 +174,9 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
                                             }
                                         }
                                     },
+                                    onGoals = { cockpit.onEvent(CockpitUiEvent.ToggleGoalModeDialog) },
+                                    onWallets = { openTool(LedgerToolDialog.Wallets) },
+                                    onSuggestions = { openTool(LedgerToolDialog.Suggestions) },
                                     onBackup = { event(ShipGoalUiEvent.OpenBackup) },
                                     onToast = { event(ShipGoalUiEvent.PreviewToast) }, modifier = body
                                 )
@@ -186,7 +193,9 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
                 }
             }
             FlyingChipOverlay(controller = flyingChipController, onImpact = { impactTrigger++ })
-            TransactionMenu(menu, wide, addEntry)
+            TransactionMenu(menu, wide, addEntry) { openTool(LedgerToolDialog.Transfer) }
+            LedgerToolDialogs(ledgerState, ledger::onEvent)
+            GoalModeDialog(cockpitState) { cockpit.onEvent(it) }
             EntryHost(entry,
                 onSave = { event(ShipGoalUiEvent.SaveEntry(it)) },
                 onDelete = { event(ShipGoalUiEvent.DeleteEntry(it)) },

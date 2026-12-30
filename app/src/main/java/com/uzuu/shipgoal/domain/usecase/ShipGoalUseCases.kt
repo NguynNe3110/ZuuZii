@@ -146,6 +146,22 @@ class UpdateTransactionUseCase @Inject constructor() {
         return result
     }
 
+    fun transfer(data: ShipGoalPersistedData, move: TransferRecord, today: LocalDate): ShipGoalPersistedData {
+        val legs = setOf(move.fromWalletId, move.toWalletId)
+        if (legs.size != 2 || legs.any { id -> data.wallets.none { it.id == id && !it.archived } } ||
+            move.date > today || move.amount !in 1..999_999_999_999L || move.fee !in 0..999_999_999_999L ||
+            (move.fee > 0) != (move.feeRecordId != null) || move.id == move.feeRecordId ||
+            data.transfers.any { it.id == move.id || it.id == move.feeRecordId } ||
+            data.entries().any { it.id == move.id || it.id == move.feeRecordId }) return data
+        val stamp = toMinuteStamp(move.date, move.time)
+        val next = legs.fold(data.copy(transfers = listOf(move) + data.transfers)) { current, id ->
+            markAffectedCheckpoints(current, move.id, id, stamp)
+        }
+        val feeId = move.feeRecordId ?: return next
+        return invoke(next, MoneyEntry(feeId, move.date, move.time, move.fee, false,
+            "Phí chuyển", "Phí chuyển ví", walletId = move.fromWalletId), today)
+    }
+
     private fun markAffectedCheckpoints(
         data: ShipGoalPersistedData,
         entryId: String,

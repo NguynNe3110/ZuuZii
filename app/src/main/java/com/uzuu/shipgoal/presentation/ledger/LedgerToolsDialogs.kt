@@ -7,6 +7,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import com.uzuu.shipgoal.domain.usecase.UpdateTransactionUseCase
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -192,6 +197,14 @@ private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit
 private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
     val c = ShipColors
     val wallets = state.walletBalances.map { it.first }
+    val context = LocalContext.current
+    val initialDay = rememberSaveable { state.today.toEpochDay() }
+    val initialMinute = rememberSaveable { LocalTime.now().toSecondOfDay() / 60 }
+    var epoch by rememberSaveable { mutableLongStateOf(initialDay) }
+    var minute by rememberSaveable { mutableIntStateOf(initialMinute) }
+    val date = LocalDate.ofEpochDay(epoch)
+    val time = LocalTime.ofSecondOfDay(minute * 60L)
+    var discard by rememberSaveable { mutableStateOf(false) }
     var fromId by rememberSaveable { mutableStateOf(wallets.firstOrNull()?.id ?: "driver") }
     var toId by rememberSaveable { mutableStateOf(wallets.getOrNull(1)?.id ?: "bank") }
     var amountDigits by rememberSaveable { mutableStateOf("") }
@@ -199,11 +212,21 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
     var note by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
+    fun close() = onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets))
+    fun cancel() {
+        if (fromId != wallets.firstOrNull()?.id || toId != wallets.getOrNull(1)?.id ||
+            epoch != initialDay || minute != initialMinute || amountDigits.isNotEmpty() ||
+            feeDigits.isNotEmpty() || note.isNotBlank()) discard = true else close()
+    }
+    if (discard) AlertDialog(onDismissRequest = { discard = false },
+        title = { Text("Bỏ bản chuyển ví?") },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text("Tiếp tục nhập") } },
+        confirmButton = { TextButton(onClick = ::close) { Text("Bỏ bản nhập", color = c.Danger) } })
     AlertDialog(
-        onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) },
+        onDismissRequest = ::cancel,
         title = { Label("Chuyển tiền giữa ví", 16, FontWeight.Bold, c.Text) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label("Từ ví", 12, FontWeight.SemiBold, c.TextMuted)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
@@ -232,12 +255,47 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
                 )
                 OutlinedTextField(
                     value = feeDigits,
-                    onValueChange = { feeDigits = it.filter(Char::isDigit).take(9); error = null },
+                    onValueChange = { feeDigits = it.filter(Char::isDigit).take(12); error = null },
                     label = { Label("Phí chuyển (đ, tùy chọn)", 12, color = c.TextMuted) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FrameButton(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")), Modifier.weight(1.4f)) {
+                        android.app.DatePickerDialog(context, { _, y, m, d ->
+                            epoch = LocalDate.of(y, m + 1, d).toEpochDay()
+                        }, date.year, date.monthValue - 1, date.dayOfMonth).apply {
+                            datePicker.maxDate = System.currentTimeMillis()
+                        }.show()
+                    }
+                    FrameButton(time.toString(), Modifier.weight(1f)) {
+                        android.app.TimePickerDialog(context, { _, h, m -> minute = h * 60 + m },
+                            time.hour, time.minute, true).show()
+                    }
+                }
+                val amount = amountDigits.toLongOrNull() ?: 0L
+                val fee = feeDigits.toLongOrNull() ?: 0L
+                if (amount > 0 && fromId != toId) {
+                    val projected = remember(state, amount, fee, date, time, fromId, toId) {
+                        val base = ShipGoalPersistedData(wallets = wallets, records = state.allEntries,
+                            transfers = state.transfers, checkpoints = state.checkpoints)
+                        val move = TransferRecord("preview", date, time.toString(), amount, fee, fromId, toId,
+                            feeRecordId = if (fee > 0) "preview-fee" else null)
+                        UpdateTransactionUseCase().transfer(base, move, state.today)
+                    }
+                    Label("Tổng trừ: " + formatVnd(amount + fee), 13, FontWeight.Bold, c.Text)
+                    state.walletBalances.filter { it.first.id == fromId || it.first.id == toId }.forEach { (wallet, before) ->
+                        val after = computeWalletBalance(wallet, projected.records, projected.transfers, projected.checkpoints)
+                        val summary = when {
+                            after.ambiguousEntries.isNotEmpty() -> "Trùng phút, cần xác nhận"
+                            !after.known -> "Chưa có số dư đầu kỳ"
+                            after.needsReview -> "Cần đối soát lại"
+                            else -> formatVnd(before.balance) + " → " + formatVnd(after.balance)
+                        }
+                        Label(wallet.name + ": " + summary, 12, color = c.TextMuted, lines = 3)
+                    }
+                }
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(60) },
@@ -249,9 +307,7 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
             }
         },
         dismissButton = {
-            TextButton(onClick = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) }) {
-                Label("Quay lại", 13, color = c.TextMuted)
-            }
+            TextButton(onClick = ::cancel) { Label("Quay lại", 13, color = c.TextMuted) }
         },
         confirmButton = {
             TextButton(onClick = {
@@ -260,7 +316,7 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
                 when {
                     fromId == toId -> error = "Ví nguồn và ví đích phải khác nhau."
                     amt <= 0L -> error = "Nhập số tiền chuyển hợp lệ."
-                    else -> onEvent(LedgerUiEvent.CreateTransfer(fromId, toId, amt, fee, note))
+                    else -> onEvent(LedgerUiEvent.CreateTransfer(fromId, toId, amt, fee, date, time, note))
                 }
             }) {
                 Label("Xác nhận", 13, FontWeight.Bold, c.Primary)

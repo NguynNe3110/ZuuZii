@@ -123,37 +123,15 @@ class LedgerViewModel @Inject constructor(
     }
 
     private fun createTransfer(event: LedgerUiEvent.CreateTransfer) {
-        if (event.amount <= 0L || event.fromWalletId == event.toWalletId) return
-        val today = LocalDate.now()
-        val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val feeRecordId = if (event.fee > 0L) "fee-${UUID.randomUUID()}" else null
         val transfer = TransferRecord(
-            id = "tr-${UUID.randomUUID()}",
-            date = today,
-            time = time,
-            amount = event.amount,
-            fee = event.fee.coerceAtLeast(0L),
-            fromWalletId = event.fromWalletId,
-            toWalletId = event.toWalletId,
-            note = event.note.trim().ifBlank { "Chuyển ví" },
-            feeRecordId = feeRecordId
+            id = UUID.randomUUID().toString(), date = event.date,
+            time = event.time.format(DateTimeFormatter.ofPattern("HH:mm")),
+            amount = event.amount, fee = event.fee, fromWalletId = event.fromWalletId,
+            toWalletId = event.toWalletId, note = event.note.trim().ifBlank { "Chuyển ví" },
+            feeRecordId = if (event.fee > 0) UUID.randomUUID().toString() else null
         )
-        saveTool("Đã ghi nhận chuyển ví ${formatVnd(event.amount)}") { data ->
-            var next = data.copy(transfers = listOf(transfer) + data.transfers)
-            if (feeRecordId != null) {
-                val feeEntry = MoneyEntry(
-                    id = feeRecordId,
-                    date = today,
-                    time = time,
-                    amount = event.fee,
-                    income = false,
-                    category = "Phí chuyển",
-                    note = "Phí chuyển ví",
-                    walletId = event.fromWalletId
-                )
-                next = transactions(next, feeEntry, today)
-            }
-            next
+        saveTool("Đã ghi nhận chuyển ví " + formatVnd(event.amount)) { data ->
+            transactions.transfer(data, transfer, LocalDate.now())
         }
     }
 

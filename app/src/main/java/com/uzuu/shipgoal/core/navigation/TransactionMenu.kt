@@ -147,7 +147,7 @@ internal fun AddTransaction(menu: TransactionMenuState, onAdd: (Boolean) -> Unit
 
 /** Draw in the same window as the button so that the opening gesture keeps its pointer. */
 @Composable
-internal fun TransactionMenu(menu: TransactionMenuState, rail: Boolean, add: (Boolean) -> Unit) {
+internal fun TransactionMenu(menu: TransactionMenuState, rail: Boolean, add: (Boolean) -> Unit, transfer: () -> Unit) {
     val c = ShipColors
     val transition = updateTransition(menu.open, label = "quick-transaction")
     val progress by transition.animateFloat(
@@ -166,6 +166,13 @@ internal fun TransactionMenu(menu: TransactionMenuState, rail: Boolean, add: (Bo
                 .5f to Color.Black.copy(alpha = .23f), 1f to Color.Black.copy(alpha = .58f)))
             .clickable(remember { MutableInteractionSource() }, indication = null,
                 onClickLabel = "Đóng menu") { menu.close() })
+        FrameButton("Chuyển ví", Modifier.width(128.dp).absoluteOffset {
+            IntOffset((anchor.x + (if (rail) 41 else -64).dp.toPx()).roundToInt(),
+                (anchor.y - 196.dp.toPx()).roundToInt().coerceAtLeast(0))
+        }.graphicsLayer { alpha = progress }, primary = true) {
+            menu.close()
+            transfer()
+        }
         listOf(false, true).forEach { income ->
             val tone = if (income) c.Income else c.Expense
             val title = if (income) "Thu nhập" else "Khoản chi"

@@ -175,7 +175,6 @@ private fun LedgerContent(
     if (state.choosingPeriod) PeriodPicker(
         period, false, available = state.available, onDismiss = { onEvent(LedgerUiEvent.DismissPeriodPicker) }
     ) { onEvent(LedgerUiEvent.SelectPeriod(it)) }
-    LedgerToolDialogs(state, onEvent)
 }
 
 @Composable

@@ -331,4 +331,31 @@ class ShipGoalV1140DomainTest {
         assertEquals(1, matches.size)
         assertEquals(7L, matches.single().minuteDiff)
     }
+
+    @Test fun transferUsesSelectedDateAndChargesOnlyOneFee() {
+        val base = ShipGoalPersistedData(wallets = listOf(Wallet("a", "A", openingBalance = 100000L),
+            Wallet("b", "B", openingBalance = 0L)))
+        val move = TransferRecord("move", today.minusDays(1), "09:45", 30000L, 1000L, "a", "b", feeRecordId = "fee")
+        val saved = update.transfer(base, move, today)
+        val fee = saved.entries().single()
+        assertEquals(move.date, fee.date)
+        assertEquals(move.time, fee.time)
+        assertFalse(fee.income)
+        assertEquals(1000L, fee.amount)
+        assertEquals(listOf(69000L, 30000L), saved.wallets.map {
+            computeWalletBalance(it, saved.entries(), saved.transfers, saved.checkpoints).balance
+        })
+        assertEquals(saved, update.transfer(saved, move, today))
+        assertEquals(base, update.transfer(base, move.copy(date = today.plusDays(1)), today))
+        assertEquals(base, update.transfer(base, move.copy(toWalletId = "a"), today))
+        assertEquals(base, update.transfer(base, move.copy(fee = -1), today))
+    }
+
+    @Test fun backdatedTransferMarksBothWalletsForReview() {
+        val checkpoints = listOf("bank", "cash", "driver").map { WalletCheckpoint(it, it, "2026-12-29T11:30", 50000L) }
+        val move = TransferRecord("t", today, "10:30", 15000L, fromWalletId = "bank", toWalletId = "cash")
+        val saved = update.transfer(ShipGoalPersistedData(checkpoints = checkpoints), move, today)
+        assertEquals(listOf(true, true, false), saved.checkpoints.map { it.needsReview })
+        assertTrue(saved.entries().isEmpty())
+    }
 }

@@ -15,6 +15,8 @@ sealed interface LedgerUiEvent {
         val toWalletId: String,
         val amount: Long,
         val fee: Long,
+        val date: java.time.LocalDate,
+        val time: java.time.LocalTime,
         val note: String
     ) : LedgerUiEvent
 

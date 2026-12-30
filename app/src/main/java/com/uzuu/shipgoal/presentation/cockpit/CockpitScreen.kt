@@ -13,6 +13,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -112,68 +116,6 @@ internal fun CockpitScreen(
         }
     } else {
         LazyColumn(body, contentPadding = inner) { goal(); orders() }
-    }
-
-    if (state.showGoalModeDialog) {
-        val proposed = state.proposedSettings
-        val preview = remember(state.data, proposed) {
-            proposed?.let { previewPlanChange(state.data, state.data.copy(goalSettings = it)) }
-        }
-        AlertDialog(
-            onDismissRequest = { onEvent(CockpitUiEvent.ToggleGoalModeDialog) },
-            title = { Label("Chế độ mục tiêu ngày", 16, FontWeight.Bold, c.Text) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FrameButton(
-                            "Theo kế hoạch",
-                            Modifier.weight(1f),
-                            primary = state.draftMode == GoalMode.PLAN,
-                            small = true
-                        ) { onEvent(CockpitUiEvent.SetGoalMode(GoalMode.PLAN)) }
-                        FrameButton(
-                            "Cố định",
-                            Modifier.weight(1f),
-                            primary = state.draftMode == GoalMode.FIXED,
-                            small = true
-                        ) { onEvent(CockpitUiEvent.SetGoalMode(GoalMode.FIXED)) }
-                    }
-                    if (state.draftMode == GoalMode.FIXED) {
-                        OutlinedTextField(
-                            value = state.draftFixedAmount,
-                            onValueChange = { onEvent(CockpitUiEvent.SetFixedAmount(it)) },
-                            label = { Label("Mục tiêu cố định mỗi ngày (đ)", 12, color = c.TextMuted) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        Label(
-                            "Mục tiêu hôm nay tự tính từ các khoản dự kiến và lịch chạy.",
-                            12,
-                            color = c.TextMuted,
-                            lines = 3
-                        )
-                    }
-                    if (preview == null) Label("Nhập mức lớn hơn 0đ.", color = c.Danger)
-                    else {
-                        Label(
-                            "Hôm nay: ${formatVnd(preview.beforeTarget)} → ${formatVnd(preview.afterTarget)}",
-                            lines = 2
-                        )
-                        Label("Còn thiếu ${formatVnd(preview.afterRemaining)}", color = c.TextMuted)
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { onEvent(CockpitUiEvent.ToggleGoalModeDialog) }) { Label("Hủy") }
-            },
-            confirmButton = {
-                TextButton(enabled = proposed != null, onClick = { onEvent(CockpitUiEvent.ApplyGoal) }) {
-                    Label("Áp dụng", 13, FontWeight.SemiBold, if (proposed == null) c.TextMuted else c.Primary)
-                }
-            }
-        )
     }
 
     if (state.showGoalHistory) {
@@ -289,4 +231,82 @@ internal fun Modifier.dockBackground(): Modifier {
                 }
             }
         }
+}
+
+@Composable
+internal fun GoalModeDialog(state: CockpitUiState, onEvent: (CockpitUiEvent) -> Unit) {
+    val c = ShipColors
+    if (state.showGoalModeDialog) {
+        val proposed = state.proposedSettings
+        val preview = remember(state.data, proposed) {
+            proposed?.let { previewPlanChange(state.data, state.data.copy(goalSettings = it)) }
+        }
+        var discard by rememberSaveable { mutableStateOf(false) }
+        fun cancel() {
+            if (proposed == state.data.goalSettings) onEvent(CockpitUiEvent.ToggleGoalModeDialog)
+            else discard = true
+        }
+        if (discard) AlertDialog(onDismissRequest = { discard = false },
+            title = { Label("Bỏ thay đổi mục tiêu?", 16, FontWeight.Bold) },
+            dismissButton = { TextButton(onClick = { discard = false }) { Label("Tiếp tục sửa") } },
+            confirmButton = { TextButton(onClick = { onEvent(CockpitUiEvent.ToggleGoalModeDialog) }) {
+                Label("Bỏ thay đổi", color = c.Danger)
+            } })
+        AlertDialog(
+            onDismissRequest = ::cancel,
+            title = { Label("Chế độ mục tiêu ngày", 16, FontWeight.Bold, c.Text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FrameButton(
+                            "Theo kế hoạch",
+                            Modifier.weight(1f),
+                            primary = state.draftMode == GoalMode.PLAN,
+                            small = true
+                        ) { onEvent(CockpitUiEvent.SetGoalMode(GoalMode.PLAN)) }
+                        FrameButton(
+                            "Cố định",
+                            Modifier.weight(1f),
+                            primary = state.draftMode == GoalMode.FIXED,
+                            small = true
+                        ) { onEvent(CockpitUiEvent.SetGoalMode(GoalMode.FIXED)) }
+                    }
+                    if (state.draftMode == GoalMode.FIXED) {
+                        OutlinedTextField(
+                            value = state.draftFixedAmount,
+                            onValueChange = { onEvent(CockpitUiEvent.SetFixedAmount(it)) },
+                            label = { Label("Mục tiêu cố định mỗi ngày (đ)", 12, color = c.TextMuted) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Label(
+                            "Mục tiêu hôm nay tự tính từ các khoản dự kiến và lịch chạy.",
+                            12,
+                            color = c.TextMuted,
+                            lines = 3
+                        )
+                    }
+                    if (preview == null) Label("Nhập mức lớn hơn 0đ.", color = c.Danger)
+                    else {
+                        Label(
+                            "Hôm nay: ${formatVnd(preview.beforeTarget)} → ${formatVnd(preview.afterTarget)}",
+                            lines = 2
+                        )
+                        Label("Còn thiếu ${formatVnd(preview.afterRemaining)}", color = c.TextMuted)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = ::cancel) { Label("Hủy") }
+            },
+            confirmButton = {
+                TextButton(enabled = proposed != null, onClick = { onEvent(CockpitUiEvent.ApplyGoal) }) {
+                    Label("Áp dụng", 13, FontWeight.SemiBold, if (proposed == null) c.TextMuted else c.Primary)
+                }
+            }
+        )
+    }
+
 }
