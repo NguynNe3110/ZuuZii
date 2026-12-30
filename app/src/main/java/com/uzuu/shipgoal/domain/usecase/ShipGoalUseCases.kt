@@ -1,0 +1,149 @@
+package com.uzuu.shipgoal.domain.usecase
+
+import com.uzuu.shipgoal.domain.model.*
+import com.uzuu.shipgoal.domain.repository.AppearanceRepository
+import com.uzuu.shipgoal.domain.repository.ShipGoalRepository
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import javax.inject.Inject
+
+class LoadShipGoalUseCase @Inject constructor(private val repository: ShipGoalRepository) {
+    suspend operator fun invoke() = repository.load().forDay(LocalDate.now())
+}
+
+class SaveShipGoalUseCase @Inject constructor(private val repository: ShipGoalRepository) {
+    suspend operator fun invoke(data: ShipGoalPersistedData) = repository.save(data)
+}
+
+class BackupUseCase @Inject constructor(private val repository: ShipGoalRepository) {
+    fun export(data: ShipGoalPersistedData) = repository.export(data)
+
+    fun restore(raw: String): ShipGoalPersistedData {
+        require(raw.isNotBlank() && raw.toByteArray().size <= 5 * 1024 * 1024) { "Tệp phải có dữ liệu và không quá 5 MB." }
+        val data = repository.decode(raw)
+        val entries = data.entries()
+        require(entries.distinctBy { it.id }.size == entries.size && entries.all {
+            it.id.isNotBlank() && it.amount in 1..999_999_999_999L && !it.date.isAfter(LocalDate.now())
+        }) { "Giao dịch không hợp lệ hoặc bị trùng." }
+        require(data.expenses.all { it.amount in 1..999_999_999_999L } &&
+                data.expenses.distinctBy { it.id }.size == data.expenses.size) { "Khoản dự kiến không hợp lệ." }
+        require(data.wallets.distinctBy { it.id }.size == data.wallets.size) { "Danh sách ví bị trùng." }
+        require(data.checkpoints.distinctBy { it.id }.size == data.checkpoints.size) { "Mốc đối soát bị trùng." }
+        return data.forDay(LocalDate.now())
+    }
+}
+
+class AppearanceUseCase @Inject constructor(private val repository: AppearanceRepository) {
+    suspend fun load() = repository.loadAppearance()
+    suspend fun apply(appearance: Appearance) = repository.saveAppearance(appearance)
+}
+
+class CalculateGoalUseCase @Inject constructor() {
+    operator fun invoke(data: ShipGoalPersistedData, today: LocalDate = LocalDate.now()) =
+        computeMetrics(data.expenses, data.orders, data.goalConfig, today, data.records, data.goalSettings)
+}
+
+// Archive old day orders into records without mixing ordinary non-delivery income into orders.
+fun ShipGoalPersistedData.forDay(today: LocalDate): ShipGoalPersistedData {
+    val (activeOrders, archivedOrders) = orders.partition { it.asEntry().date == today }
+    val metrics = computeMetrics(expenses, activeOrders, goalConfig, today, records, goalSettings)
+    val syncedGoalDays = syncGoalDay(goalDays, today, goalSettings, metrics.dailyTarget, replaceToday = false)
+    if (archivedOrders.isEmpty() && syncedGoalDays == goalDays) return this
+    return copy(
+        orders = activeOrders,
+        records = archivedOrders.map { it.asEntry() } + records,
+        goalDays = syncedGoalDays
+    )
+}
+
+private fun MoneyEntry.toOrder() = DeliveryOrder(
+    id = id,
+    amount = amount,
+    title = note.ifBlank { category },
+    timeLabel = time,
+    createdAtMillis = date.atTime(LocalTime.parse(if (time.length == 4 && time[1] == ':') "0$time" else time))
+        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+    category = category,
+    walletId = walletId,
+    goalRole = goalRole,
+    countsAsOrder = countsAsOrder,
+    revision = revision
+)
+
+class UpdateTransactionUseCase @Inject constructor() {
+    fun remove(data: ShipGoalPersistedData, id: String): ShipGoalPersistedData {
+        val existing = data.entries().firstOrNull { it.id == id }
+        val next = data.copy(
+            orders = data.orders.filterNot { it.id == id },
+            records = data.records.filterNot { it.id == id }
+        )
+        return if (existing != null) markAffectedCheckpoints(
+            next,
+            existing.walletId,
+            toMinuteStamp(existing.date, existing.time)
+        )
+        else next
+    }
+
+    operator fun invoke(
+        data: ShipGoalPersistedData,
+        entry: MoneyEntry,
+        today: LocalDate = LocalDate.now()
+    ): ShipGoalPersistedData {
+        require(entry.amount in 1..999_999_999_999L && !entry.date.isAfter(today))
+        val previous = data.entries().firstOrNull { it.id == entry.id }
+        val normalized = if (!entry.income) {
+            entry.copy(order = false, goalRole = GoalRole.NONE, countsAsOrder = false)
+        } else {
+            entry.copy(order = entry.countsAsOrder)
+        }
+        val bumped = normalized.copy(revision = (previous?.revision ?: 0) + 1)
+
+        val clean = data.copy(
+            orders = data.orders.filterNot { it.id == bumped.id },
+            records = data.records.filterNot { it.id == bumped.id }
+        )
+
+        val updated =
+            if (bumped.income && bumped.date == today && bumped.goalRole == GoalRole.DELIVERY && bumped.countsAsOrder) {
+                clean.copy(orders = listOf(bumped.toOrder()) + clean.orders)
+            } else {
+                clean.copy(records = listOf(bumped) + clean.records)
+            }
+
+        // Only financial properties (amount, income, date, time, walletId) invalidate checkpoints; goalRole changes do not.
+        val financialChanged = previous == null ||
+                previous.amount != bumped.amount ||
+                previous.income != bumped.income ||
+                previous.date != bumped.date ||
+                previous.time != bumped.time ||
+                previous.walletId != bumped.walletId
+
+        if (!financialChanged) return updated
+
+        var result = markAffectedCheckpoints(updated, bumped.walletId, toMinuteStamp(bumped.date, bumped.time))
+        if (previous != null && (previous.walletId != bumped.walletId || previous.date != bumped.date || previous.time != bumped.time)) {
+            result = markAffectedCheckpoints(result, previous.walletId, toMinuteStamp(previous.date, previous.time))
+        }
+        return result
+    }
+
+    private fun markAffectedCheckpoints(
+        data: ShipGoalPersistedData,
+        walletId: String,
+        entryTime: LocalDateTime
+    ): ShipGoalPersistedData {
+        if (data.checkpoints.isEmpty()) return data
+        var changed = false
+        val updatedCheckpoints = data.checkpoints.map { cp ->
+            val cpDt = parseCheckpointAt(cp.at)
+            if (cp.walletId == walletId && cp.replacedById == null && cpDt != null && !entryTime.isAfter(cpDt)) {
+                changed = true
+                cp.copy(needsReview = true)
+            } else cp
+        }
+        return if (changed) data.copy(checkpoints = updatedCheckpoints) else data
+    }
+}

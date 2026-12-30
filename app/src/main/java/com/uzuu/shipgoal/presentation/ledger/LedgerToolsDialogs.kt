@@ -1,0 +1,458 @@
+package com.uzuu.shipgoal.presentation.ledger
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.uzuu.shipgoal.domain.model.*
+import com.uzuu.shipgoal.presentation.components.*
+import com.uzuu.shipgoal.presentation.theme.*
+
+@Composable
+internal fun LedgerToolBar(
+    state: LedgerUiState,
+    onEvent: (LedgerUiEvent) -> Unit
+) {
+    val c = ShipColors
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val reviewCount =
+                state.walletBalances.count { it.second.needsReview || it.second.ambiguousEntries.isNotEmpty() }
+            val walletLabel = if (reviewCount > 0) "Ví ($reviewCount cần xem)" else "Ví & Số dư"
+            FrameButton(walletLabel, small = true, active = reviewCount > 0) {
+                onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets))
+            }
+            val sugLabel = if (state.pendingSuggestions.isNotEmpty()) {
+                "Gợi ý (${state.pendingSuggestions.size})"
+            } else {
+                "Gợi ý NH"
+            }
+            FrameButton(sugLabel, small = true, active = state.pendingSuggestions.isNotEmpty()) {
+                onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Suggestions))
+            }
+            if (state.legacyUnknownEntries.isNotEmpty()) {
+                FrameButton("Phân loại cũ (${state.legacyUnknownEntries.size})", small = true, primary = true) {
+                    onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.LegacyReview))
+                }
+            }
+        }
+        if (state.legacyUnknownEntries.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(c.PrimarySoft, RoundedCornerShape(10.dp))
+                    .border(1.dp, c.Primary.copy(alpha = .4f), RoundedCornerShape(10.dp))
+                    .clickable { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.LegacyReview)) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Label(
+                    "Có ${state.legacyUnknownEntries.size} khoản thu cũ chưa rõ có tính vào tiền công không.",
+                    12, FontWeight.Medium, c.Text, Modifier.weight(1f), lines = 2
+                )
+                Label("Xem", 12, FontWeight.Bold, c.Primary)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LedgerToolDialogs(
+    state: LedgerUiState,
+    onEvent: (LedgerUiEvent) -> Unit
+) {
+    when (val dialog = state.toolDialog) {
+        null -> Unit
+        LedgerToolDialog.Wallets -> WalletsDialog(state, onEvent)
+        LedgerToolDialog.Transfer -> TransferDialog(state, onEvent)
+        is LedgerToolDialog.Reconcile -> ReconcileDialog(state, dialog.walletId, onEvent)
+        LedgerToolDialog.Suggestions -> SuggestionsDialog(state, onEvent)
+        LedgerToolDialog.LegacyReview -> LegacyReviewDialog(state, onEvent)
+    }
+}
+
+@Composable
+private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
+    val c = ShipColors
+    AlertDialog(
+        onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(null)) },
+        title = { Label("Ví & Đối soát số dư", 16, FontWeight.Bold, c.Text) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FrameButton("Chuyển ví", Modifier.weight(1f), primary = true, small = true) {
+                        onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Transfer))
+                    }
+                }
+                state.walletBalances.forEach { (wallet, res) ->
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(c.SurfaceElevated, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (res.needsReview) c.Amber else c.Border, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Label(wallet.name, 14, FontWeight.Bold, c.Text)
+                            Label(
+                                when {
+                                    res.ambiguousEntries.isNotEmpty() -> "Chưa rõ số dư"
+                                    res.known -> formatVnd(res.balance)
+                                    else -> "Chưa có số dư đầu kỳ"
+                                }, 13, FontWeight.SemiBold, if (res.known) c.Primary else c.TextMuted,
+                                Modifier.weight(1f), lines = 2
+                            )
+                        }
+                        if (res.needsReview) {
+                            Label("Có sửa đổi trước mốc đối soát · Cần đối soát lại", 11, color = c.Amber, lines = 2)
+                        }
+                        val cp = res.activeCheckpoint
+                        if (cp != null && res.ambiguousEntries.isNotEmpty()) {
+                            Label("Giao dịch trùng phút mốc đối soát (${cp.at}):", 11, FontWeight.SemiBold, c.TextMuted)
+                            res.ambiguousEntries.forEach { entry ->
+                                val currentChoice = cp.choices.firstOrNull { it.entryId == entry.id }?.decision
+                                    ?: CheckpointOrderDecision.DEFER
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .background(c.Surface, RoundedCornerShape(8.dp))
+                                        .padding(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Label(
+                                        "${entry.note.ifBlank { entry.category }} · ${formatVnd(entry.amount)}",
+                                        11,
+                                        color = c.Text
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        listOf(
+                                            CheckpointOrderDecision.INCLUDED to "Đã tính",
+                                            CheckpointOrderDecision.EXCLUDED to "Chưa tính",
+                                            CheckpointOrderDecision.DEFER to "Để sau"
+                                        ).forEach { (dec, lbl) ->
+                                            FrameButton(
+                                                lbl,
+                                                Modifier.weight(1f),
+                                                small = true,
+                                                primary = currentChoice == dec
+                                            ) {
+                                                onEvent(LedgerUiEvent.ResolveAmbiguous(cp.id, entry.id, dec))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (res.ambiguousEntries.isEmpty()) Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            FrameButton("Đối soát", small = true) {
+                                onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Reconcile(wallet.id)))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onEvent(LedgerUiEvent.OpenTool(null)) }) {
+                Label("Đóng", 13, FontWeight.SemiBold, c.Primary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
+    val c = ShipColors
+    val wallets = state.walletBalances.map { it.first }
+    var fromId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "driver") }
+    var toId by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: "bank") }
+    var amountDigits by remember { mutableStateOf("") }
+    var feeDigits by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) },
+        title = { Label("Chuyển tiền giữa ví", 16, FontWeight.Bold, c.Text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label("Từ ví", 12, FontWeight.SemiBold, c.TextMuted)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    wallets.forEach { w ->
+                        FrameButton(w.name, small = true, primary = fromId == w.id) { fromId = w.id }
+                    }
+                }
+                Label("Sang ví", 12, FontWeight.SemiBold, c.TextMuted)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    wallets.forEach { w ->
+                        FrameButton(w.name, small = true, primary = toId == w.id) { toId = w.id }
+                    }
+                }
+                OutlinedTextField(
+                    value = amountDigits,
+                    onValueChange = { amountDigits = it.filter(Char::isDigit).take(12); error = null },
+                    label = { Label("Số tiền chuyển (đ)", 12, color = c.TextMuted) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = feeDigits,
+                    onValueChange = { feeDigits = it.filter(Char::isDigit).take(9); error = null },
+                    label = { Label("Phí chuyển (đ, tùy chọn)", 12, color = c.TextMuted) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(60) },
+                    label = { Label("Ghi chú", 12, color = c.TextMuted) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Label(it, 12, color = c.Danger) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) }) {
+                Label("Quay lại", 13, color = c.TextMuted)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val amt = amountDigits.toLongOrNull() ?: 0L
+                val fee = feeDigits.toLongOrNull() ?: 0L
+                when {
+                    fromId == toId -> error = "Ví nguồn và ví đích phải khác nhau."
+                    amt <= 0L -> error = "Nhập số tiền chuyển hợp lệ."
+                    else -> onEvent(LedgerUiEvent.CreateTransfer(fromId, toId, amt, fee, note))
+                }
+            }) {
+                Label("Xác nhận", 13, FontWeight.Bold, c.Primary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ReconcileDialog(state: LedgerUiState, walletId: String, onEvent: (LedgerUiEvent) -> Unit) {
+    val c = ShipColors
+    val pair = state.walletBalances.firstOrNull { it.first.id == walletId } ?: return
+    val (wallet, res) = pair
+    var actualDigits by remember { mutableStateOf(if (res.known) res.balance.toString() else "") }
+    var note by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) },
+        title = { Label("Đối soát ${wallet.name}", 16, FontWeight.Bold, c.Text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label(
+                    if (res.known) "Số dư trên sổ: ${formatVnd(res.balance)}" else "Chưa có số dư đầu kỳ",
+                    13, FontWeight.Medium, c.TextMuted
+                )
+                OutlinedTextField(
+                    value = actualDigits,
+                    onValueChange = { actualDigits = it.filter(Char::isDigit).take(12); error = null },
+                    label = { Label("Số dư thực tế hiện có (đ)", 12, color = c.TextMuted) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(80) },
+                    label = { Label("Ghi chú mốc đối soát", 12, color = c.TextMuted) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Label(it, 12, color = c.Danger) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) }) {
+                Label("Quay lại", 13, color = c.TextMuted)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val actual = actualDigits.toLongOrNull()
+                if (actual == null) {
+                    error = "Nhập số dư thực tế."
+                } else {
+                    onEvent(LedgerUiEvent.ReconcileWallet(walletId, actual, note))
+                }
+            }) {
+                Label("Lưu mốc", 13, FontWeight.Bold, c.Primary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun SuggestionsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
+    val c = ShipColors
+    AlertDialog(
+        onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(null)) },
+        title = { Label("Gợi ý biến động ngân hàng", 16, FontWeight.Bold, c.Text) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(c.SurfaceElevated, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Label("Nguồn gợi ý ngân hàng (Mẫu)", 13, FontWeight.SemiBold, c.Text)
+                        Label(
+                            if (state.suggestionSource.enabled) "Đang bật · chỉ gợi ý, không tự ghi sổ" else "Đang tắt",
+                            11, color = c.TextMuted
+                        )
+                    }
+                    Switch(
+                        checked = state.suggestionSource.enabled,
+                        onCheckedChange = { onEvent(LedgerUiEvent.ToggleSuggestionSource(it)) }
+                    )
+                }
+                if (state.suggestionSource.enabled) {
+                    FrameButton("Tạo gợi ý mẫu", Modifier.fillMaxWidth(), small = true) {
+                        onEvent(LedgerUiEvent.GenerateMockSuggestion)
+                    }
+                }
+                if (state.pendingSuggestions.isEmpty()) {
+                    Label("Không có gợi ý nào đang chờ xử lý.", 12, color = c.TextMuted)
+                } else {
+                    state.pendingSuggestions.forEach { sug ->
+                        val matches = remember(sug, state.allEntries) {
+                            findSuggestionMatches(sug, state.allEntries)
+                        }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(c.SurfaceElevated, RoundedCornerShape(10.dp))
+                                .border(1.dp, c.Border, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Label(
+                                    if (sug.income) "+${formatVnd(sug.amount)}" else "-${formatVnd(sug.amount)}",
+                                    14, FontWeight.Bold, if (sug.income) c.Income else c.Expense
+                                )
+                                Label("${sug.date} ${sug.time}", 11, color = c.TextMuted)
+                            }
+                            Label(sug.reason, 12, color = c.Text)
+                            if (matches.isNotEmpty()) {
+                                matches.forEach { match ->
+                                    val row = match.entry
+                                    FrameButton(
+                                        "Nối ${row.time} · ${row.note.ifBlank { row.category }}",
+                                        Modifier.fillMaxWidth(), small = true
+                                    ) {
+                                        onEvent(LedgerUiEvent.LinkSuggestion(sug.id, row.id, row.revision))
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FrameButton("Tạo giao dịch", Modifier.weight(1f), small = true) {
+                                    onEvent(LedgerUiEvent.CreateFromSuggestion(sug.id))
+                                }
+                                FrameButton("Bỏ qua", Modifier.weight(1f), small = true) {
+                                    onEvent(LedgerUiEvent.IgnoreSuggestion(sug.id))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onEvent(LedgerUiEvent.OpenTool(null)) }) {
+                Label("Đóng", 13, FontWeight.SemiBold, c.Primary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun LegacyReviewDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
+    val c = ShipColors
+    AlertDialog(
+        onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(null)) },
+        title = { Label("Phân loại thu nhập cũ", 16, FontWeight.Bold, c.Text) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state.legacyUnknownEntries.isEmpty()) {
+                    Label("Tất cả giao dịch cũ đã được phân loại.", 13, color = c.Income)
+                } else {
+                    state.legacyUnknownEntries.forEach { entry ->
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(c.SurfaceElevated, RoundedCornerShape(10.dp))
+                                .border(1.dp, c.Border, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Label(entry.note.ifBlank { entry.category }, 13, FontWeight.SemiBold, c.Text)
+                                Label(formatVnd(entry.amount), 13, FontWeight.Bold, c.Income)
+                            }
+                            Label("${entry.date} · ${entry.time}", 11, color = c.TextMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FrameButton("Đơn chạy", Modifier.weight(1f), small = true, primary = true) {
+                                    onEvent(LedgerUiEvent.ResolveLegacy(entry.id, GoalRole.DELIVERY, true))
+                                }
+                                FrameButton("Thưởng công", Modifier.weight(1f), small = true) {
+                                    onEvent(LedgerUiEvent.ResolveLegacy(entry.id, GoalRole.DELIVERY, false))
+                                }
+                                FrameButton("Thu khác", Modifier.weight(1f), small = true) {
+                                    onEvent(LedgerUiEvent.ResolveLegacy(entry.id, GoalRole.NONE, false))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onEvent(LedgerUiEvent.OpenTool(null)) }) {
+                Label("Đóng", 13, FontWeight.SemiBold, c.Primary)
+            }
+        }
+    )
+}

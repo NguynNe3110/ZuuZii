@@ -1,0 +1,88 @@
+package com.uzuu.shipgoal.presentation.overview
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.uzuu.shipgoal.domain.usecase.Ledger
+import com.uzuu.shipgoal.domain.usecase.Metric
+import com.uzuu.shipgoal.domain.usecase.ShipGoalSession
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import java.time.YearMonth
+import javax.inject.Inject
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+
+@HiltViewModel
+class OverviewViewModel @Inject constructor(
+    session: ShipGoalSession,
+    private val savedState: SavedStateHandle
+) : ViewModel() {
+    private val selected = savedState.getStateFlow(DAY, LocalDate.now().toEpochDay())
+    private val annual = savedState.getStateFlow(ANNUAL, false)
+    private val metric = savedState.getStateFlow(METRIC, Metric.SPENDING.name)
+    private val picker = savedState.getStateFlow(PICKER, "")
+
+    val uiState: StateFlow<OverviewUiState> = combine(
+        session.ledger, selected, annual, metric, picker
+    ) { ledger, selected, annual, metric, picker ->
+        stateFor(ledger, selected, annual, metric, picker)
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        stateFor(session.ledger.value, selected.value, annual.value, metric.value, picker.value)
+    )
+
+    fun onEvent(event: OverviewUiEvent) {
+        when (event) {
+            OverviewUiEvent.ShowMetricPicker -> savedState[PICKER] = METRIC
+            OverviewUiEvent.ShowPeriodPicker -> savedState[PICKER] = DAY
+            OverviewUiEvent.DismissPicker -> savedState[PICKER] = ""
+            is OverviewUiEvent.SetAnnual -> savedState[ANNUAL] = event.annual
+            is OverviewUiEvent.SelectMetric -> {
+                savedState[METRIC] = event.metric.name
+                savedState[PICKER] = ""
+            }
+            is OverviewUiEvent.SelectPeriod -> {
+                val today = LocalDate.now()
+                val current = if (annual.value) event.period.year == today.year
+                    else event.period == YearMonth.from(today)
+                selectDay(if (current) today else event.period.atDay(1))
+                savedState[PICKER] = ""
+            }
+            is OverviewUiEvent.SelectDay -> selectDay(event.date)
+            OverviewUiEvent.PreviousPeriod -> {
+                val start = uiState.value.start
+                selectDay(if (annual.value) start.minusYears(1) else start.minusMonths(1))
+            }
+            OverviewUiEvent.NextPeriod -> selectDay(uiState.value.endExclusive)
+        }
+    }
+
+    private fun selectDay(day: LocalDate) {
+        if (day.year >= 1900 && day <= LocalDate.now()) savedState[DAY] = day.toEpochDay()
+    }
+
+    private fun stateFor(
+        ledger: Ledger, epochDay: Long, annual: Boolean, metricName: String, picker: String
+    ): OverviewUiState {
+        val today = LocalDate.now()
+        val day = LocalDate.ofEpochDay(epochDay).coerceAtMost(today)
+        val start = if (annual) day.withDayOfYear(1) else day.withDayOfMonth(1)
+        val end = if (annual) start.plusYears(1) else start.plusMonths(1)
+        val metric = Metric.valueOf(metricName)
+        return OverviewUiState(
+            today = today, selected = day, annual = annual, metric = metric,
+            start = start, endExclusive = end, report = ledger.report(start, end, metric),
+            choosingPeriod = picker == DAY, choosingMetric = picker == METRIC
+        )
+    }
+
+    private companion object {
+        const val DAY = "overview.day"
+        const val ANNUAL = "overview.annual"
+        const val METRIC = "overview.metric"
+        const val PICKER = "overview.picker"
+    }
+}

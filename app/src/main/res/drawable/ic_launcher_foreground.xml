@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle inner dial plate -->
+    <path
+        android:fillColor="#9919222D"
+        android:pathData="M54,32a23,23 0 1,0 0,46a23,23 0 1,0 0,-46z" />
+
+    <!-- 240-degree gauge background track -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34.08,66.50 A23,23 0 1 1 73.92,66.50"
+        android:strokeColor="#22FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.8" />
+
+    <!-- Soft emerald glow behind progress arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34.08,66.50 A23,23 0 1 1 75.20,46.09"
+        android:strokeColor="#381EE38C"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+
+    <!-- Active kinetic progress arc (78% filled) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34.08,66.50 A23,23 0 1 1 75.20,46.09"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="76"
+                android:endY="36"
+                android:startX="32"
+                android:startY="68"
+                android:type="linear">
+                <item
+                    android:color="#FF12B76A"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF1EE38C"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FF7CFFBE"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glowing tip halo & core dot -->
+    <path
+        android:fillColor="#4D1EE38C"
+        android:pathData="M75.20,41.89a4.2,4.2 0 1,0 0,8.4a4.2,4.2 0 1,0 0,-8.4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M75.20,43.99a2.1,2.1 0 1,0 0,4.2a2.1,2.1 0 1,0 0,-4.2z" />
+
+    <!-- Central ShipGoal lightning bolt -->
+    <path
+        android:pathData="M55.88,42.50 L44.63,57.50 L53.38,57.50 L52.13,67.50 L63.38,52.50 L54.63,52.50 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.2">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="67.5"
+                android:startX="54"
+                android:startY="42.5"
+                android:type="linear">
+                <item
+                    android:color="#FFF2F6FA"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF1EE38C"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

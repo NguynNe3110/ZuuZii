@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ship_bg">#FF0B0F14</color>
+    <color name="ship_surface">#FF121820</color>
+    <color name="ship_primary">#FF1EE38C</color>
+    <color name="ship_ink_on_primary">#FF062114</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>
