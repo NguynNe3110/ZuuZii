@@ -2,6 +2,7 @@ package com.uzuu.shipgoal.data.repository
 
 import com.uzuu.shipgoal.data.local.datasource.ShipGoalLocalDataSource
 import com.uzuu.shipgoal.data.mapper.BackupMapper
+import com.uzuu.shipgoal.data.mapper.LocalLedger
 import com.uzuu.shipgoal.domain.model.SampleDataProvider
 import com.uzuu.shipgoal.domain.model.ShipGoalPersistedData
 import com.uzuu.shipgoal.domain.model.Appearance
@@ -16,11 +17,11 @@ class ShipGoalRepositoryImpl @Inject constructor(
     private val source: ShipGoalLocalDataSource
 ) : ShipGoalRepository {
     override suspend fun load() = withContext(Dispatchers.IO) {
-        source.ledger()?.let(::decode) ?: SampleDataProvider.defaultData()
+        source.ledger()?.let(LocalLedger::decode) ?: SampleDataProvider.defaultData()
     }
 
     override suspend fun save(data: ShipGoalPersistedData) = withContext(Dispatchers.IO) {
-        source.writeLedger(export(data))
+        source.writeLedger(LocalLedger.encode(data))
     }
 
     override fun export(data: ShipGoalPersistedData) = BackupMapper.encodeJson(data)

@@ -5,7 +5,6 @@ import com.uzuu.shipgoal.domain.repository.AppearanceRepository
 import com.uzuu.shipgoal.domain.repository.ShipGoalRepository
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -29,6 +28,11 @@ class BackupUseCase @Inject constructor(private val repository: ShipGoalReposito
         }) { "Giao dịch không hợp lệ hoặc bị trùng." }
         require(data.expenses.all { it.amount in 1..999_999_999_999L } &&
                 data.expenses.distinctBy { it.id }.size == data.expenses.size) { "Khoản dự kiến không hợp lệ." }
+        val ids = entries.mapTo(mutableSetOf()) { it.id }
+        require(data.transfers.all { it.id.isNotBlank() && ids.add(it.id) && it.fromWalletId != it.toWalletId &&
+                it.amount in 1..999_999_999_999L && it.fee in 0..999_999_999_999L && !it.date.isAfter(LocalDate.now())
+        }) { "Chuyển ví không hợp lệ hoặc bị trùng." }
+        require(data.goalDays.distinctBy { it.date }.size == data.goalDays.size) { "Mục tiêu ngày bị trùng." }
         require(data.wallets.distinctBy { it.id }.size == data.wallets.size) { "Danh sách ví bị trùng." }
         require(data.checkpoints.distinctBy { it.id }.size == data.checkpoints.size) { "Mốc đối soát bị trùng." }
         return data.forDay(LocalDate.now())
@@ -63,7 +67,7 @@ private fun MoneyEntry.toOrder() = DeliveryOrder(
     amount = amount,
     title = note.ifBlank { category },
     timeLabel = time,
-    createdAtMillis = date.atTime(LocalTime.parse(if (time.length == 4 && time[1] == ':') "0$time" else time))
+    createdAtMillis = toMinuteStamp(date, time)
         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
     category = category,
     walletId = walletId,
@@ -73,6 +77,16 @@ private fun MoneyEntry.toOrder() = DeliveryOrder(
 )
 
 class UpdateTransactionUseCase @Inject constructor() {
+    fun removeIfCurrent(data: ShipGoalPersistedData, expected: MoneyEntry): ShipGoalPersistedData {
+        if (data.entries().singleOrNull { it.id == expected.id } != expected) return data
+        return remove(data, expected.id)
+    }
+
+    fun restoreIfAbsent(data: ShipGoalPersistedData, removed: MoneyEntry): ShipGoalPersistedData {
+        if (data.entries().any { it.id == removed.id }) return data
+        return invoke(data, removed.copy(revision = removed.revision + 1))
+    }
+
     fun remove(data: ShipGoalPersistedData, id: String): ShipGoalPersistedData {
         val existing = data.entries().firstOrNull { it.id == id }
         val next = data.copy(
@@ -81,6 +95,7 @@ class UpdateTransactionUseCase @Inject constructor() {
         )
         return if (existing != null) markAffectedCheckpoints(
             next,
+            id,
             existing.walletId,
             toMinuteStamp(existing.date, existing.time)
         )
@@ -99,7 +114,8 @@ class UpdateTransactionUseCase @Inject constructor() {
         } else {
             entry.copy(order = entry.countsAsOrder)
         }
-        val bumped = normalized.copy(revision = (previous?.revision ?: 0) + 1)
+        if (previous != null && previous == normalized.copy(revision = previous.revision)) return data
+        val bumped = normalized.copy(revision = previous?.let { it.revision + 1 } ?: normalized.revision.coerceAtLeast(1))
 
         val clean = data.copy(
             orders = data.orders.filterNot { it.id == bumped.id },
@@ -123,15 +139,16 @@ class UpdateTransactionUseCase @Inject constructor() {
 
         if (!financialChanged) return updated
 
-        var result = markAffectedCheckpoints(updated, bumped.walletId, toMinuteStamp(bumped.date, bumped.time))
+        var result = markAffectedCheckpoints(updated, bumped.id, bumped.walletId, toMinuteStamp(bumped.date, bumped.time))
         if (previous != null && (previous.walletId != bumped.walletId || previous.date != bumped.date || previous.time != bumped.time)) {
-            result = markAffectedCheckpoints(result, previous.walletId, toMinuteStamp(previous.date, previous.time))
+            result = markAffectedCheckpoints(result, previous.id, previous.walletId, toMinuteStamp(previous.date, previous.time))
         }
         return result
     }
 
     private fun markAffectedCheckpoints(
         data: ShipGoalPersistedData,
+        entryId: String,
         walletId: String,
         entryTime: LocalDateTime
     ): ShipGoalPersistedData {
@@ -141,7 +158,7 @@ class UpdateTransactionUseCase @Inject constructor() {
             val cpDt = parseCheckpointAt(cp.at)
             if (cp.walletId == walletId && cp.replacedById == null && cpDt != null && !entryTime.isAfter(cpDt)) {
                 changed = true
-                cp.copy(needsReview = true)
+                cp.copy(needsReview = true, choices = cp.choices.filterNot { it.entryId == entryId })
             } else cp
         }
         return if (changed) data.copy(checkpoints = updatedCheckpoints) else data

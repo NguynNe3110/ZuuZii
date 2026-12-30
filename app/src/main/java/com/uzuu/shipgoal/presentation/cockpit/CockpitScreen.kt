@@ -72,7 +72,7 @@ internal fun CockpitScreen(
                 ) {
                     HeroGaugeCard(
                         state.metrics, impactTrigger, { openPlan(Horizon.WEEK) }, onTarget,
-                        onJumpHorizon = openPlan
+                        onJumpHorizon = openPlan, celebration = state.celebration
                     )
                     Breakdown(state.metrics, openPlan)
                     Row(

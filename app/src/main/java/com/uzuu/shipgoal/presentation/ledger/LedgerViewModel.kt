@@ -27,13 +27,15 @@ class LedgerViewModel @Inject constructor(
 ) : ViewModel() {
     private val period = savedState.getStateFlow(PERIOD, YearMonth.now().toString())
     private val choosing = savedState.getStateFlow(CHOOSING, false)
+    private var savingTool = false
+    private val toolError = MutableStateFlow<String?>(null)
     private val toolDialog = MutableStateFlow<LedgerToolDialog?>(null)
 
     val uiState: StateFlow<LedgerUiState> = combine(
         session.ledger, session.data, period, choosing, toolDialog
     ) { ledger, data, period, choosing, dialog ->
         stateFor(ledger, data, period, choosing, dialog)
-    }.stateIn(
+    }.combine(toolError) { state, error -> state.copy(toolError = error) }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000),
         stateFor(session.ledger.value, session.data.value, period.value, choosing.value, null)
     )
@@ -48,7 +50,10 @@ class LedgerViewModel @Inject constructor(
                 savedState[CHOOSING] = false
             }
 
-            is LedgerUiEvent.OpenTool -> toolDialog.value = event.dialog
+            is LedgerUiEvent.OpenTool -> if (!savingTool) {
+                toolError.value = null
+                toolDialog.value = event.dialog
+            }
             is LedgerUiEvent.CreateTransfer -> createTransfer(event)
             is LedgerUiEvent.ReconcileWallet -> reconcileWallet(event)
             is LedgerUiEvent.ResolveAmbiguous -> resolveAmbiguous(event)
@@ -66,10 +71,54 @@ class LedgerViewModel @Inject constructor(
                 }
             }
 
+            is LedgerUiEvent.GenerateTransferDrafts -> session.update { data ->
+                val source = data.suggestionSource
+                if (!source.enabled || source.configRevision != event.config) return@update data
+                val move = data.transfers.singleOrNull { it.id == event.id && it.revision == event.revision }
+                    ?: return@update data
+                val drafts = listOf(false, true).mapNotNull { incoming ->
+                    val key = "${move.id}:$incoming"
+                    if (data.suggestions.any { it.dedupKey == key }) return@mapNotNull null
+                    BankSuggestion("sug-${UUID.randomUUID()}", source.activeSourceId,
+                        if (incoming) move.toWalletId else move.fromWalletId, move.amount, incoming,
+                        move.date, move.time, reason = if (incoming) "Chuyển đến (mẫu)" else "Chuyển đi (mẫu)",
+                        dedupKey = key)
+                }
+                data.copy(suggestions = drafts + data.suggestions)
+            }
             LedgerUiEvent.GenerateMockSuggestion -> generateMockSuggestion()
-            is LedgerUiEvent.LinkSuggestion -> linkSuggestion(event.suggestionId, event.entryId, event.revision)
-            is LedgerUiEvent.CreateFromSuggestion -> createFromSuggestion(event.suggestionId)
+            is LedgerUiEvent.LinkSuggestion -> session.update { current ->
+                val next = current.changeLink(event.draft, event.config, event.target, event.revision, event.transfer)
+                if (next == current) feedback.show("Dữ liệu đã thay đổi. Hãy đối chiếu lại.")
+                next
+            }
+            LedgerUiEvent.DeleteMockSource -> session.update {
+                it.copy(suggestions = emptyList(), suggestionSource = SuggestionSourceConfig(
+                    configRevision = it.suggestionSource.configRevision + 1))
+            }
+            is LedgerUiEvent.CreateFromSuggestion -> createFromSuggestion(event)
             is LedgerUiEvent.IgnoreSuggestion -> ignoreSuggestion(event.suggestionId)
+        }
+    }
+
+    private fun saveTool(message: String, change: (ShipGoalPersistedData) -> ShipGoalPersistedData) {
+        if (savingTool) return
+        savingTool = true
+        toolError.value = null
+        session.update(onSaved = {
+            savingTool = false
+            toolDialog.value = LedgerToolDialog.Wallets
+            feedback.show(message)
+        }, onFailure = {
+            savingTool = false
+            toolError.value = "Chưa lưu được. Hãy thử lại."
+        }) { current ->
+            val next = change(current)
+            if (next == current) {
+                savingTool = false
+                toolError.value = "Dữ liệu đã thay đổi. Hãy kiểm tra lại."
+            }
+            next
         }
     }
 
@@ -77,9 +126,9 @@ class LedgerViewModel @Inject constructor(
         if (event.amount <= 0L || event.fromWalletId == event.toWalletId) return
         val today = LocalDate.now()
         val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val feeRecordId = if (event.fee > 0L) "fee-${UUID.randomUUID().toString().take(8)}" else null
+        val feeRecordId = if (event.fee > 0L) "fee-${UUID.randomUUID()}" else null
         val transfer = TransferRecord(
-            id = "tr-${UUID.randomUUID().toString().take(8)}",
+            id = "tr-${UUID.randomUUID()}",
             date = today,
             time = time,
             amount = event.amount,
@@ -89,7 +138,7 @@ class LedgerViewModel @Inject constructor(
             note = event.note.trim().ifBlank { "Chuyển ví" },
             feeRecordId = feeRecordId
         )
-        session.update { data ->
+        saveTool("Đã ghi nhận chuyển ví ${formatVnd(event.amount)}") { data ->
             var next = data.copy(transfers = listOf(transfer) + data.transfers)
             if (feeRecordId != null) {
                 val feeEntry = MoneyEntry(
@@ -106,14 +155,12 @@ class LedgerViewModel @Inject constructor(
             }
             next
         }
-        toolDialog.value = LedgerToolDialog.Wallets
-        feedback.show("Đã ghi nhận chuyển ví ${formatVnd(event.amount)}")
     }
 
     private fun reconcileWallet(event: LedgerUiEvent.ReconcileWallet) {
         val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"))
-        session.update { data ->
-            val wallet = data.wallets.firstOrNull { it.id == event.walletId } ?: return@update data
+        saveTool("Đã lưu mốc số dư") { data ->
+            val wallet = data.wallets.firstOrNull { it.id == event.walletId } ?: return@saveTool data
             val allEntries = data.entries()
             val current = computeWalletBalance(wallet, allEntries, data.transfers, data.checkpoints)
             val kind = when {
@@ -121,12 +168,7 @@ class LedgerViewModel @Inject constructor(
                 current.balance == event.actualBalance -> CheckpointKind.MATCHED
                 else -> CheckpointKind.REBASE
             }
-            val cpId = "cp-${UUID.randomUUID().toString().take(8)}"
-            val updatedOld = data.checkpoints.map { cp ->
-                if (cp.walletId == event.walletId && cp.replacedById == null && cp.needsReview) {
-                    cp.copy(needsReview = false, replacedById = cpId)
-                } else cp
-            }
+            val cpId = "cp-${UUID.randomUUID()}"
             val newCp = WalletCheckpoint(
                 id = cpId,
                 walletId = event.walletId,
@@ -137,10 +179,8 @@ class LedgerViewModel @Inject constructor(
                 needsReview = false,
                 note = event.note.trim()
             )
-            data.copy(checkpoints = updatedOld + newCp)
+            data.copy(checkpoints = data.checkpoints + newCp)
         }
-        toolDialog.value = LedgerToolDialog.Wallets
-        feedback.show("Đã đối soát số dư ví")
     }
 
     private fun resolveAmbiguous(event: LedgerUiEvent.ResolveAmbiguous) {
@@ -163,7 +203,7 @@ class LedgerViewModel @Inject constructor(
     }
 
     private fun resolveLegacy(event: LedgerUiEvent.ResolveLegacy) {
-        session.update { data ->
+        session.update(onSaved = { feedback.show("Đã phân loại giao dịch cũ") }) { data ->
             val target = data.entries().firstOrNull { it.id == event.entryId } ?: return@update data
             val updated = target.copy(
                 goalRole = event.role,
@@ -172,7 +212,6 @@ class LedgerViewModel @Inject constructor(
             )
             transactions(data, updated)
         }
-        feedback.show("Đã phân loại giao dịch cũ")
     }
 
     private fun generateMockSuggestion() {
@@ -180,7 +219,7 @@ class LedgerViewModel @Inject constructor(
         val today = LocalDate.now()
         val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         val sug = BankSuggestion(
-            id = "sug-${UUID.randomUUID().toString().take(8)}",
+            id = "sug-${UUID.randomUUID()}",
             sourceId = "mock-bank",
             walletId = "bank",
             amount = listOf(45_000L, 120_000L, 35_000L).random(),
@@ -189,35 +228,21 @@ class LedgerViewModel @Inject constructor(
             time = time,
             reason = "Biến động số dư MB cá nhân (mẫu)"
         )
-        session.update { it.copy(suggestions = listOf(sug) + it.suggestions) }
+        val source = session.data.value.suggestionSource
+        session.update {
+            if (it.suggestionSource != source) it else it.copy(suggestions = listOf(sug) + it.suggestions)
+        }
     }
 
-    private fun linkSuggestion(suggestionId: String, entryId: String, revision: Int) {
-        val current = session.data.value
-        val pending =
-            current.suggestions.singleOrNull { it.id == suggestionId && it.status == SuggestionStatus.PENDING }
-                ?: return
-        if (findSuggestionMatches(
-                pending,
-                current.entries()
-            ).none { it.entry.id == entryId && it.entry.revision == revision }
-        ) {
-            feedback.show("Giao dịch đã thay đổi. Hãy đối chiếu lại.")
-            return
-        }
-        session.update { data ->
-            data.copy(suggestions = data.suggestions.map { s ->
-                if (s.id == suggestionId) s.copy(status = SuggestionStatus.LINKED, linkedEntryId = entryId) else s
-            })
-        }
-        feedback.show("Đã liên kết gợi ý với giao dịch")
-    }
-
-    private fun createFromSuggestion(suggestionId: String) {
-        session.update { data ->
+    private fun createFromSuggestion(event: LedgerUiEvent.CreateFromSuggestion) {
+        val suggestionId = event.draft.id
+        session.update(onSaved = { feedback.show("Đã tạo giao dịch từ gợi ý") }) { data ->
+            if (event.config != data.suggestionSource.configRevision || event.draft !in data.suggestions ||
+                event.draft.expiresAtMillis <= System.currentTimeMillis() || data.transfers.any { event.draft.matches(it) }
+            ) return@update data
             val sug = data.suggestions.singleOrNull { it.id == suggestionId && it.status == SuggestionStatus.PENDING }
                 ?: return@update data
-            val entryId = "m-${UUID.randomUUID().toString().take(8)}"
+            val entryId = "m-${UUID.randomUUID()}"
             val newEntry = MoneyEntry(
                 id = entryId,
                 date = sug.date,
@@ -236,7 +261,6 @@ class LedgerViewModel @Inject constructor(
                 if (s.id == suggestionId) s.copy(status = SuggestionStatus.CREATED, linkedEntryId = entryId) else s
             })
         }
-        feedback.show("Đã tạo giao dịch từ gợi ý")
     }
 
     private fun ignoreSuggestion(suggestionId: String) {
@@ -278,6 +302,9 @@ class LedgerViewModel @Inject constructor(
             walletBalances = balances,
             legacyUnknownEntries = legacyUnknown,
             pendingSuggestions = pendingSug,
+            linkedSuggestions = data.suggestions.filter { it.status == SuggestionStatus.LINKED },
+            transfers = data.transfers,
+            checkpoints = data.checkpoints,
             suggestionSource = data.suggestionSource,
             allEntries = entries,
             toolDialog = dialog

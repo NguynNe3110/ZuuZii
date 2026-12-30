@@ -108,7 +108,8 @@ fun HeroGaugeCard(
     onJumpWeekExpenses: () -> Unit,
     onEarnedTargetPositioned: (Offset) -> Unit,
     modifier: Modifier = Modifier,
-    onJumpHorizon: ((Horizon) -> Unit)? = null
+    onJumpHorizon: ((Horizon) -> Unit)? = null,
+    celebration: Int = 0
 ) {
     val colors = ShipColors
     val haptic = LocalHapticFeedback.current
@@ -138,7 +139,7 @@ fun HeroGaugeCard(
     val animatedTarget = animatedAmount(metrics.dailyTarget)
 
     var previousFraction by remember { mutableFloatStateOf(targetFraction) }
-    var previousComplete by remember { mutableIntStateOf(if (metrics.isComplete) 1 else 0) }
+    var previousCelebration by remember { mutableIntStateOf(celebration) }
     val celebrationProgress = remember { Animatable(0f) }
     val impactScale = remember { Animatable(1f) }
     val earnedPopScale = remember { Animatable(1f) }
@@ -151,13 +152,12 @@ fun HeroGaugeCard(
         previousFraction = targetFraction
     }
 
-    LaunchedEffect(metrics.isComplete) {
-        val nowComplete = if (metrics.isComplete) 1 else 0
-        if (previousComplete == 0 && nowComplete == 1) {
+    LaunchedEffect(celebration) {
+        if (previousCelebration != celebration && metrics.isComplete) {
             celebrationProgress.snapTo(0f)
             celebrationProgress.animateTo(1f, tween(durationMillis = 720, easing = EaseOutExpo))
         }
-        previousComplete = nowComplete
+        previousCelebration = celebration
     }
 
     LaunchedEffect(impactTrigger) {
@@ -390,7 +390,7 @@ fun HeroGaugeCard(
                     .fillMaxWidth(.65f)
             ) {
                 Text(
-                    text = "$animatedPct% hoàn thành",
+                    text = "${if (metrics.isComplete) animatedPct else animatedPct.coerceAtMost(99)}% hoàn thành",
                     color = colors.TextMuted,
                     maxLines = 1,
                     fontSize = 13.sp, fontFamily = ShipMono, lineHeight = 18.85.sp,

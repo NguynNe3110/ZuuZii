@@ -259,7 +259,7 @@ internal object BackupMapper {
             MoneyEntry(
                 id = row.getString("id"),
                 date = LocalDate.parse(row.getString("date")),
-                time = LocalTime.parse(row.getString("time")).toString(),
+                time = readOrderTime(row),
                 amount = row.getLong("amount"),
                 income = isIncome,
                 category = row.getString("category"),
@@ -382,8 +382,9 @@ internal object BackupMapper {
         val time = when {
             order.has("timeLabel") -> order.getString("timeLabel")
             order.has("time") -> order.getString("time")
-            else -> "00:00"
+            else -> return ""
         }
+        if (time.isBlank()) return ""
         // Normalize H:mm to HH:mm before checking the time and sorting transactions.
         return LocalTime.parse(if (time.getOrNull(1) == ':') "0$time" else time).toString()
     }

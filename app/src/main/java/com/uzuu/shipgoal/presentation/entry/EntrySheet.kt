@@ -70,7 +70,7 @@ private fun EntryRoute(
         vm.onEvent(EntryUiEvent.Open(token, entry.initial, entry.income))
     }
     fun dispatch(event: EntryUiEvent) {
-        if (vm.uiState.value.session != token) return
+        if (entry.saving || vm.uiState.value.session != token) return
         val result = vm.onEvent(event) ?: return
         focus.clearFocus()
         keyboard?.hide()
@@ -81,7 +81,10 @@ private fun EntryRoute(
         }
     }
     BackHandler { dispatch(EntryUiEvent.RequestClose) }
-    if (state.session == token) EntryScreen(state, entry.entries, entry.wallets, ::dispatch)
+    if (state.session == token) EntryScreen(
+        state.copy(error = if (entry.saving) "Đang lưu…" else state.error ?: entry.saveError),
+        entry.entries, entry.wallets, ::dispatch
+    )
     else Box(Modifier.fillMaxSize().background(ShipColors.Surface))
 }
 

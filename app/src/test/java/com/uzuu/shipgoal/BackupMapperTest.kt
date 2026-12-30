@@ -32,7 +32,7 @@ class BackupMapperTest {
                 {"id":"c","amount":30}
             ]}
         """.trimIndent())
-        assertEquals(listOf("08:04", "19:20", "00:00"), data.orders.map { it.timeLabel })
+        assertEquals(listOf("08:04", "19:20", ""), data.orders.map { it.timeLabel })
         assertEquals(data, BackupMapper.decodeJson(BackupMapper.encodeJson(data)))
     }
 

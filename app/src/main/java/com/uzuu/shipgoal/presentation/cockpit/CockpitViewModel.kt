@@ -20,7 +20,13 @@ class CockpitViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(CockpitUiState(data = session.data.value))
     val uiState = _uiState.asStateFlow()
 
+    private val transactions = UpdateTransactionUseCase()
+    private var submitting = false
+
     init {
+        viewModelScope.launch {
+            session.celebrations.collect { _uiState.update { it.copy(celebration = it.celebration + 1) } }
+        }
         viewModelScope.launch {
             session.status.collect { status ->
                 _uiState.update {
@@ -66,7 +72,7 @@ class CockpitViewModel @Inject constructor(
                 if (!state.showGoalModeDialog) return false
                 val settings = state.proposedSettings ?: return false
                 if (settings != state.data.goalSettings) updateGoalSettings(settings.mode, settings.fixedAmount)
-                _uiState.update { it.copy(showGoalModeDialog = false) }
+                else _uiState.update { it.copy(showGoalModeDialog = false) }
             }
 
             is CockpitUiEvent.SetFixedAmount -> {
@@ -88,15 +94,15 @@ class CockpitViewModel @Inject constructor(
             val metrics = computeMetrics(data.expenses, data.orders, data.goalConfig, today, data.records, nextSettings)
             val nextDays = syncGoalDay(data.goalDays, today, nextSettings, metrics.dailyTarget, replaceToday = true)
             data.copy(goalSettings = nextSettings, goalDays = nextDays)
-        })
+        }) { it.copy(showGoalModeDialog = false) }
     }
 
     private fun updateData(
         transform: (ShipGoalPersistedData) -> ShipGoalPersistedData,
         statePatch: (CockpitUiState) -> CockpitUiState = { it }
     ) {
-        session.update(transform)
-        _uiState.update(statePatch)
+        session.update(onSaved = { _uiState.update(statePatch) },
+            onFailure = { feedback.show("Chưa lưu được. Hãy thử lại.") }, change = transform)
     }
 
     private fun toggleEditChips() {
@@ -107,10 +113,14 @@ class CockpitViewModel @Inject constructor(
         val sanitized = List(4) { i ->
             (values.getOrNull(i) ?: DEFAULT_QUICK_CHIPS[i]).coerceIn(1000L, 999_999_999_999L)
         }
-        updateData(transform = { it.copy(quickChips = sanitized) }) { state ->
-            state.copy(editingChips = false)
+        if (sanitized == session.data.value.quickChips) {
+            _uiState.update { it.copy(editingChips = false) }
+            return
         }
-        feedback.show("Đã cập nhật 4 nút cộng nhanh")
+        session.update(onSaved = {
+            _uiState.update { it.copy(editingChips = false) }
+            feedback.show("Đã cập nhật 4 nút cộng nhanh")
+        }) { it.copy(quickChips = sanitized) }
     }
 
     private fun toggleOrderTitleInput() {
@@ -133,40 +143,40 @@ class CockpitViewModel @Inject constructor(
             _uiState.update { it.copy(orderError = "Nhập từ 1 đến 999.999.999.999 đồng.") }
             return false
         }
-        addOrder(parsed, state.draftOrderTitle)
+        if (submitting) return false
+        submitting = true
+        addOrder(parsed, custom = true)
         return true
     }
 
-    private fun addOrder(amount: Long, customTitle: String = _uiState.value.draftOrderTitle) {
+    private fun addOrder(amount: Long, custom: Boolean = false) {
         if (amount !in 1..999_999_999_999L) return
-        val cleanAmount = amount
-        val currentOrders = session.data.value.orders
-        val nextNum = currentOrders.size + 1
-        val title = customTitle.trim().ifEmpty { "Đơn #$nextNum" }
-        val newOrder = DeliveryOrder(
-            id = "o-${UUID.randomUUID().toString().take(8)}",
-            amount = cleanAmount,
-            title = title,
-            timeLabel = currentHHMM(),
-            walletId = session.data.value.goalSettings.driverWalletId
+        val draft = _uiState.value
+        val order = DeliveryOrder(
+            id = "o-${UUID.randomUUID()}", amount = amount, title = draft.draftOrderTitle.trim(),
+            timeLabel = currentHHMM(), walletId = session.data.value.goalSettings.driverWalletId
         )
-        updateData(
-            transform = { it.copy(orders = listOf(newOrder) + it.orders) },
-            statePatch = {
-                it.copy(
-                    draftOrderAmount = "",
-                    draftOrderTitle = "",
-                    orderError = null,
-                    showOrderTitle = false,
-                    lastAddedOrderId = newOrder.id
-                )
+        val failed: (() -> Unit)? = if (!custom) null else ({
+            submitting = false
+            _uiState.update { it.copy(orderError = "Chưa lưu được. Hãy thử lại.") }
+        })
+        session.update(onSaved = {
+            if (custom) submitting = false
+            _uiState.update { state ->
+                val sameDraft = state.draftOrderAmount == draft.draftOrderAmount &&
+                        state.draftOrderTitle == draft.draftOrderTitle
+                val next = if (sameDraft) state.copy(draftOrderAmount = "", draftOrderTitle = "",
+                    orderError = null, showOrderTitle = false) else state
+                next.copy(lastAddedOrderId = order.id)
             }
-        )
-        feedback.show(
-            message = "Đã cộng ${formatVnd(newOrder.amount)}",
-            actionLabel = "Hoàn tác",
-            onAction = { removeOrder(newOrder.id, silent = true) }
-        )
+            val saved = session.data.value.entries().singleOrNull { it.id == order.id }
+            if (saved != null) feedback.show("Đã cộng ${formatVnd(amount)}", "Hoàn tác") {
+                session.update { transactions.removeIfCurrent(it, saved) }
+            }
+        }, onFailure = failed, addedOrderId = order.id) { current ->
+            val named = order.copy(title = order.title.ifBlank { "Đơn #${current.orders.size + 1}" })
+            transactions(current, named.asEntry())
+        }
     }
 
     private fun toggleEditOrderTitle(orderId: String) {
@@ -179,42 +189,22 @@ class CockpitViewModel @Inject constructor(
         val clean = newTitle.trim().ifEmpty { "Đơn" }
         updateData(
             transform = { data ->
-                data.copy(orders = data.orders.map { if (it.id == orderId) it.copy(title = clean) else it })
+                data.copy(orders = data.orders.map { if (it.id == orderId) it.copy(title = clean, revision = it.revision + 1) else it })
             },
             statePatch = { it.copy(editingOrderId = null) }
         )
     }
 
-    private fun removeOrder(orderId: String, silent: Boolean = false) {
-        val currentOrders = session.data.value.orders
-        val idx = currentOrders.indexOfFirst { it.id == orderId }
-        if (idx < 0) return
-        val removed = currentOrders[idx]
-
-        updateData(
-            transform = { data ->
-                data.copy(orders = data.orders.filterNot { it.id == orderId })
-            },
-            statePatch = {
-                it.copy(
-                    editingOrderId = if (it.editingOrderId == orderId) null else it.editingOrderId,
-                    lastAddedOrderId = if (it.lastAddedOrderId == orderId) null else it.lastAddedOrderId
-                )
+    private fun removeOrder(orderId: String) {
+        val removed = session.data.value.orders.singleOrNull { it.id == orderId }?.asEntry() ?: return
+        session.update(onSaved = {
+            _uiState.update {
+                it.copy(editingOrderId = it.editingOrderId?.takeUnless { id -> id == orderId },
+                    lastAddedOrderId = it.lastAddedOrderId?.takeUnless { id -> id == orderId })
             }
-        )
-
-        if (!silent) {
-            feedback.show(
-                message = "Đã gỡ ${formatVnd(removed.amount)}",
-                actionLabel = "Khôi phục",
-                onAction = {
-                    updateData(transform = { data ->
-                        val mutable = data.orders.toMutableList()
-                        mutable.add(idx.coerceIn(0, mutable.size), removed)
-                        data.copy(orders = mutable)
-                    })
-                }
-            )
-        }
+            feedback.show("Đã gỡ ${formatVnd(removed.amount)}", "Khôi phục") {
+                session.update { transactions.restoreIfAbsent(it, removed) }
+            }
+        }) { transactions.removeIfCurrent(it, removed) }
     }
 }

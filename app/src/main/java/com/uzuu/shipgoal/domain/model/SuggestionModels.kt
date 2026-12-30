@@ -53,7 +53,7 @@ fun findSuggestionMatches(
 ): List<SuggestionMatchCandidate> {
     val sugDt = toMinuteStamp(suggestion.date, suggestion.time)
     return entries.mapNotNull { entry ->
-        if (entry.amount != suggestion.amount) return@mapNotNull null
+        if (entry.time.isBlank() || entry.amount != suggestion.amount) return@mapNotNull null
         if (entry.income != suggestion.income) return@mapNotNull null
         if (suggestion.walletId != null && entry.walletId != suggestion.walletId) return@mapNotNull null
         val entryDt = toMinuteStamp(entry.date, entry.time)
@@ -62,4 +62,35 @@ fun findSuggestionMatches(
             SuggestionMatchCandidate(entry, diff)
         } else null
     }.sortedBy { it.minuteDiff }
+}
+
+fun BankSuggestion.matches(transfer: TransferRecord): Boolean =
+    amount == transfer.amount && walletId == (if (income) transfer.toWalletId else transfer.fromWalletId) &&
+            (timeEstimated && date == transfer.date || abs(ChronoUnit.MINUTES.between(
+                toMinuteStamp(date, time), toMinuteStamp(transfer.date, transfer.time)
+            )) <= 10)
+
+fun ShipGoalPersistedData.changeLink(
+    draft: BankSuggestion, configRevision: Int, targetId: String?, revision: Int, transfer: Boolean = false
+): ShipGoalPersistedData {
+    if (configRevision != suggestionSource.configRevision || draft.sourceId != suggestionSource.activeSourceId ||
+        draft.expiresAtMillis <= System.currentTimeMillis() || suggestions.singleOrNull { it.id == draft.id } != draft
+    ) return this
+    val next = when {
+        targetId == null && draft.status == SuggestionStatus.LINKED -> draft.copy(
+            status = SuggestionStatus.PENDING, linkedEntryId = null, linkedTransferId = null
+        )
+        targetId == null || draft.status != SuggestionStatus.PENDING -> return this
+        transfer -> {
+            if (transfers.none { it.id == targetId && it.revision == revision && draft.matches(it) } ||
+                suggestions.any { it.linkedTransferId == targetId && it.income == draft.income }) return this
+            draft.copy(status = SuggestionStatus.LINKED, linkedTransferId = targetId)
+        }
+        else -> {
+            if (findSuggestionMatches(draft, entries()).none { it.entry.id == targetId && it.entry.revision == revision } ||
+                suggestions.any { it.linkedEntryId == targetId }) return this
+            draft.copy(status = SuggestionStatus.LINKED, linkedEntryId = targetId)
+        }
+    }
+    return copy(suggestions = suggestions.map { if (it == draft) next else it })
 }

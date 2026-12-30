@@ -13,6 +13,7 @@ data class CockpitUiState(
     val draftOrderAmount: String = "",
     val orderError: String? = null,
     val editingOrderId: String? = null,
+    val celebration: Int = 0,
     val lastAddedOrderId: String? = null,
     val showGoalHistory: Boolean = false,
     val showGoalModeDialog: Boolean = false,

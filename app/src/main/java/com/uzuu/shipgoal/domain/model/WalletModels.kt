@@ -149,7 +149,8 @@ fun computeWalletBalance(
     }
     for (entry in entries + legs) {
         if (entry.walletId != wallet.id) continue
-        val dt = toMinuteStamp(entry.date, entry.time)
+        val unknownAtAnchor = entry.time.isBlank() && entry.date == anchorDt.toLocalDate()
+        val dt = if (unknownAtAnchor) anchorDt else toMinuteStamp(entry.date, entry.time)
         if (asOf != null && dt.isAfter(asOf)) continue
         if (dt.isAfter(anchorDt)) {
             balance += if (entry.income) entry.amount else -entry.amount
@@ -176,7 +177,7 @@ fun computeWalletBalance(
 
     return WalletBalanceResult(
         walletId = wallet.id,
-        known = true,
+        known = ambiguous.isEmpty(),
         balance = balance,
         activeCheckpoint = activeCp,
         ambiguousEntries = ambiguous,

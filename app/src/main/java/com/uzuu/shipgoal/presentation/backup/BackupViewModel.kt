@@ -62,9 +62,23 @@ class BackupViewModel @Inject constructor(
                     state.update { it.copy(pending = null, message = "Chưa thể khôi phục. Vui lòng thử lại.") }
                     return
                 }
-                session.update { validated }
-                state.value = BackupUiState(restored = true)
-                feedback.show("Đã khôi phục dữ liệu")
+                val restored = {
+                    state.value = BackupUiState(restored = true)
+                    feedback.show("Đã khôi phục dữ liệu")
+                }
+                if (validated == session.data.value) restored()
+                else if (!state.value.busy) {
+                    val before = session.data.value
+                    state.update { it.copy(busy = true) }
+                    session.update(onSaved = restored, onFailure = {
+                        state.update { it.copy(busy = false, message = "Chưa lưu được. Hãy thử lại.") }
+                    }) { current ->
+                        if (current != before) {
+                            state.update { it.copy(busy = false, message = "Sổ đã thay đổi. Hãy xác nhận lại.") }
+                            current
+                        } else validated
+                    }
+                }
             }
             BackupUiEvent.Close -> state.value = BackupUiState()
         }

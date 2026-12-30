@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,6 +161,13 @@ private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit
                                 }
                             }
                         }
+                        state.checkpoints.asReversed().filter { it.walletId == wallet.id }.forEach { mark ->
+                            Label("${mark.at.replace('T', ' ')} · ${formatVnd(mark.actualBalance)}", 12, color = c.Text)
+                            mark.bookBalanceAtCheck?.let { book ->
+                                Label("Sổ ${formatVnd(book)} · Lệch ${formatVnd(mark.actualBalance - book)}", 12, color = c.TextMuted)
+                            }
+                            if (mark.needsReview) Label("Cần kiểm tra lại khoảng này", 12, color = c.Amber)
+                        }
                         if (res.ambiguousEntries.isEmpty()) Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
@@ -184,12 +192,12 @@ private fun WalletsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit
 private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
     val c = ShipColors
     val wallets = state.walletBalances.map { it.first }
-    var fromId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "driver") }
-    var toId by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: "bank") }
-    var amountDigits by remember { mutableStateOf("") }
-    var feeDigits by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var fromId by rememberSaveable { mutableStateOf(wallets.firstOrNull()?.id ?: "driver") }
+    var toId by rememberSaveable { mutableStateOf(wallets.getOrNull(1)?.id ?: "bank") }
+    var amountDigits by rememberSaveable { mutableStateOf("") }
+    var feeDigits by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) },
@@ -237,7 +245,7 @@ private fun TransferDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Uni
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                error?.let { Label(it, 12, color = c.Danger) }
+                (error ?: state.toolError)?.let { Label(it, 12, color = c.Danger) }
             }
         },
         dismissButton = {
@@ -266,9 +274,9 @@ private fun ReconcileDialog(state: LedgerUiState, walletId: String, onEvent: (Le
     val c = ShipColors
     val pair = state.walletBalances.firstOrNull { it.first.id == walletId } ?: return
     val (wallet, res) = pair
-    var actualDigits by remember { mutableStateOf(if (res.known) res.balance.toString() else "") }
-    var note by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var actualDigits by rememberSaveable { mutableStateOf(if (res.known) res.balance.toString() else "") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) },
@@ -294,7 +302,7 @@ private fun ReconcileDialog(state: LedgerUiState, walletId: String, onEvent: (Le
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                error?.let { Label(it, 12, color = c.Danger) }
+                (error ?: state.toolError)?.let { Label(it, 12, color = c.Danger) }
             }
         },
         dismissButton = {
@@ -320,6 +328,20 @@ private fun ReconcileDialog(state: LedgerUiState, walletId: String, onEvent: (Le
 @Composable
 private fun SuggestionsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> Unit) {
     val c = ShipColors
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Xóa nguồn mẫu?") },
+            text = { Text("Xóa nháp và liên kết. Các giao dịch đã ghi vẫn còn trong sổ.") },
+            confirmButton = { TextButton(onClick = {
+                deleting = false
+                onEvent(LedgerUiEvent.DeleteMockSource)
+            }) { Text("Xóa nguồn") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Hủy") } }
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(null)) },
         title = { Label("Gợi ý biến động ngân hàng", 16, FontWeight.Bold, c.Text) },
@@ -352,6 +374,20 @@ private fun SuggestionsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> 
                         onEvent(LedgerUiEvent.GenerateMockSuggestion)
                     }
                 }
+                val config = state.suggestionSource.configRevision
+                if (state.suggestionSource.enabled) state.transfers.firstOrNull()?.let { move ->
+                    FrameButton("Mô phỏng hai vế · ${formatVnd(move.amount)}", Modifier.fillMaxWidth(), small = true) {
+                        onEvent(LedgerUiEvent.GenerateTransferDrafts(move.id, move.revision, config))
+                    }
+                }
+                if (state.suggestionSource.consented) {
+                    TextButton(onClick = { deleting = true }) { Text("Xóa nguồn mẫu") }
+                }
+                state.linkedSuggestions.forEach { draft ->
+                    FrameButton("Tháo nối · ${draft.time} · ${formatVnd(draft.amount)}", Modifier.fillMaxWidth(), small = true) {
+                        onEvent(LedgerUiEvent.LinkSuggestion(draft, config))
+                    }
+                }
                 if (state.pendingSuggestions.isEmpty()) {
                     Label("Không có gợi ý nào đang chờ xử lý.", 12, color = c.TextMuted)
                 } else {
@@ -374,6 +410,13 @@ private fun SuggestionsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> 
                                 Label("${sug.date} ${sug.time}", 11, color = c.TextMuted)
                             }
                             Label(sug.reason, 12, color = c.Text)
+                            val transfers = state.transfers.filter { sug.matches(it) }
+                            transfers.forEach { transfer ->
+                                val leg = if (sug.income) "đến" else "đi"
+                                FrameButton("Nối chuyển $leg · ${transfer.time}", Modifier.fillMaxWidth(), small = true) {
+                                    onEvent(LedgerUiEvent.LinkSuggestion(sug, config, transfer.id, transfer.revision, true))
+                                }
+                            }
                             if (matches.isNotEmpty()) {
                                 matches.forEach { match ->
                                     val row = match.entry
@@ -381,13 +424,13 @@ private fun SuggestionsDialog(state: LedgerUiState, onEvent: (LedgerUiEvent) -> 
                                         "Nối ${row.time} · ${row.note.ifBlank { row.category }}",
                                         Modifier.fillMaxWidth(), small = true
                                     ) {
-                                        onEvent(LedgerUiEvent.LinkSuggestion(sug.id, row.id, row.revision))
+                                        onEvent(LedgerUiEvent.LinkSuggestion(sug, config, row.id, row.revision))
                                     }
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FrameButton("Tạo giao dịch", Modifier.weight(1f), small = true) {
-                                    onEvent(LedgerUiEvent.CreateFromSuggestion(sug.id))
+                                if (transfers.isEmpty()) FrameButton("Tạo giao dịch", Modifier.weight(1f), small = true) {
+                                    onEvent(LedgerUiEvent.CreateFromSuggestion(sug, config))
                                 }
                                 FrameButton("Bỏ qua", Modifier.weight(1f), small = true) {
                                     onEvent(LedgerUiEvent.IgnoreSuggestion(sug.id))

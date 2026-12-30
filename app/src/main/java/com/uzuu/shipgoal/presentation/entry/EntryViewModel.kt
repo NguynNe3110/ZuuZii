@@ -102,7 +102,7 @@ class EntryViewModel @Inject constructor() : ViewModel() {
                 state.day.isAfter(LocalDate.now()) -> state.copy(error = "Chọn hôm nay hoặc một ngày trước đó.")
                 else -> return EntryResult.Save(
                     MoneyEntry(
-                        id = state.original?.id ?: UUID.randomUUID().toString(),
+                        id = state.original?.id ?: state.session.ifBlank { UUID.randomUUID().toString() },
                         date = state.day, time = state.time, amount = state.result,
                         income = state.incoming, category = state.category, note = state.note.trim(),
                         order = state.incoming && state.goalRole == GoalRole.DELIVERY && state.countsAsOrder,

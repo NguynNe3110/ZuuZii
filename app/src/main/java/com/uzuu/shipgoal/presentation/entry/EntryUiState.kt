@@ -22,13 +22,18 @@ data class EntryUiState(
     val walletId: String = original?.walletId ?: if (incoming) "bank" else "cash",
     val goalRole: GoalRole = original?.goalRole ?: GoalRole.NONE,
     val countsAsOrder: Boolean = original?.countsAsOrder ?: false,
+    val initialIncome: Boolean = incoming,
+    val initialWallet: String = walletId,
+    val initialDay: LocalDate = day,
+    val initialTime: String = time,
     val dialog: EntryDialog? = null,
     val categoryName: String = "",
     val error: String? = null
 ) {
     val hasChanges: Boolean
         get() = previous != null || if (original == null) {
-            digits.isNotEmpty() || note.isNotBlank() || goalRole != GoalRole.NONE || countsAsOrder
+            incoming != initialIncome || walletId != initialWallet || day != initialDay || time != initialTime ||
+                    category.isNotBlank() || digits.isNotEmpty() || note.isNotBlank() || goalRole != GoalRole.NONE || countsAsOrder
         } else {
             digits != original.amount.toString() || category != original.category ||
                     incoming != original.income || note != original.note || day != original.date || time != original.time ||

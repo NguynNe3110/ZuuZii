@@ -2,6 +2,7 @@ package com.uzuu.shipgoal.presentation.ledger
 
 import com.uzuu.shipgoal.domain.model.CheckpointOrderDecision
 import com.uzuu.shipgoal.domain.model.GoalRole
+import com.uzuu.shipgoal.domain.model.BankSuggestion
 import java.time.YearMonth
 
 sealed interface LedgerUiEvent {
@@ -36,8 +37,11 @@ sealed interface LedgerUiEvent {
     ) : LedgerUiEvent
 
     data class ToggleSuggestionSource(val enabled: Boolean) : LedgerUiEvent
+    data class GenerateTransferDrafts(val id: String, val revision: Int, val config: Int) : LedgerUiEvent
     data object GenerateMockSuggestion : LedgerUiEvent
-    data class LinkSuggestion(val suggestionId: String, val entryId: String, val revision: Int) : LedgerUiEvent
-    data class CreateFromSuggestion(val suggestionId: String) : LedgerUiEvent
+    data object DeleteMockSource : LedgerUiEvent
+    data class LinkSuggestion(val draft: BankSuggestion, val config: Int, val target: String? = null,
+                              val revision: Int = 0, val transfer: Boolean = false) : LedgerUiEvent
+    data class CreateFromSuggestion(val draft: BankSuggestion, val config: Int) : LedgerUiEvent
     data class IgnoreSuggestion(val suggestionId: String) : LedgerUiEvent
 }

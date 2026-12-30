@@ -206,7 +206,7 @@ class ShipGoalV1140DomainTest {
         assertEquals(695_000L, bankRes.balance)
 
         val cashRes = computeWalletBalance(cash, listOf(sameMinuteExpense), listOf(transfer), listOf(cp))
-        assertTrue(cashRes.known)
+        assertFalse(cashRes.known)
         assertEquals(1, cashRes.ambiguousEntries.size)
         // Default DEFER excludes the same-minute entry from post-checkpoint delta
         assertEquals(500_000L, cashRes.balance)

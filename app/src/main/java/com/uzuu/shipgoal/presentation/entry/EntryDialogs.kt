@@ -53,7 +53,7 @@ internal fun EntryDialogs(state: EntryUiState, onEvent: (EntryUiEvent) -> Unit) 
     }
     if (state.dialog == EntryDialog.DELETE && initial != null) AlertDialog(
         onDismissRequest = dismissDialog, title = { Text("Xóa giao dịch?") },
-        text = { Text("${initial.category} · ${formatVnd(initial.amount)} · ${initial.date.moneyLabel()}") },
+        text = { Text(state.error ?: "${initial.category} · ${formatVnd(initial.amount)} · ${initial.date.moneyLabel()}") },
         confirmButton = { TextButton(onClick = { onEvent(EntryUiEvent.Delete) }) { Text("Xóa", color = c.Danger) } },
         dismissButton = { TextButton(onClick = dismissDialog) { Text("Hủy") } }
     )

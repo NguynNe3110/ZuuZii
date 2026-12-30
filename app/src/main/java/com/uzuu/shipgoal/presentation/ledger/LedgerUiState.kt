@@ -23,8 +23,12 @@ data class LedgerUiState(
     val choosingPeriod: Boolean,
     val walletBalances: List<Pair<Wallet, WalletBalanceResult>> = emptyList(),
     val legacyUnknownEntries: List<MoneyEntry> = emptyList(),
+    val transfers: List<TransferRecord> = emptyList(),
+    val checkpoints: List<WalletCheckpoint> = emptyList(),
+    val linkedSuggestions: List<BankSuggestion> = emptyList(),
     val pendingSuggestions: List<BankSuggestion> = emptyList(),
     val suggestionSource: SuggestionSourceConfig = SuggestionSourceConfig(),
     val allEntries: List<MoneyEntry> = emptyList(),
+    val toolError: String? = null,
     val toolDialog: LedgerToolDialog? = null
 )

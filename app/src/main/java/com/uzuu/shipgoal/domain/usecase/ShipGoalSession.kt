@@ -10,7 +10,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 enum class SessionStatus { Loading, Ready, ReadFailed }
-enum class SaveFailure { Ledger, Appearance }
+sealed interface SaveFailure {
+    data class Ledger(val retry: () -> Unit) : SaveFailure
+    data object Appearance : SaveFailure
+}
 
 /** One in-memory ledger for all destinations. Preview writes never reach the repository. */
 @Singleton
@@ -46,11 +49,13 @@ class ShipGoalSession @Inject constructor(
         _status.value = SessionStatus.Loading
         scope.launch {
             try {
-                val settings = looks.load()
-                val loaded = load()
-                _appearance.value = settings
-                publish(loaded)
-                _status.value = SessionStatus.Ready
+                writes.withLock {
+                    val settings = looks.load()
+                    val loaded = load()
+                    _appearance.value = settings
+                    publish(loaded)
+                    _status.value = SessionStatus.Ready
+                }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -66,27 +71,56 @@ class ShipGoalSession @Inject constructor(
         _data.value = next
     }
 
-    fun update(change: (ShipGoalPersistedData) -> ShipGoalPersistedData) {
-        if (status.value != SessionStatus.Ready) return
-        val next = change(data.value)
-        if (next == data.value) return
-        publish(next)
-        if (!previewing.value) persist(next)
-    }
+    private val _celebrations = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val celebrations = _celebrations.asSharedFlow()
 
-    private fun persist(snapshot: ShipGoalPersistedData) {
-        scope.launch {
-            try {
-                writes.withLock { save(snapshot) }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                _failures.emit(SaveFailure.Ledger)
+    fun update(
+        onSaved: () -> Unit = {},
+        onFailure: (() -> Unit)? = null,
+        addedOrderId: String? = null,
+        change: (ShipGoalPersistedData) -> ShipGoalPersistedData
+    ) {
+        if (status.value != SessionStatus.Ready) return
+        if (previewing.value) {
+            publish(change(data.value))
+            onSaved()
+            return
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            writes.withLock {
+                // Preview may have opened while this real write waited for the lock.
+                val before = original ?: data.value
+                val next = change(before)
+                if (next == before) return@withLock
+                try {
+                    save(next)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    java.util.logging.Logger.getLogger("ShipGoalSession").warning(
+                        "Ledger save failed: ${error.javaClass.simpleName}"
+                    )
+                    if (onFailure != null) onFailure() else {
+                        val used = java.util.concurrent.atomic.AtomicBoolean()
+                        _failures.emit(SaveFailure.Ledger {
+                            if (!previewing.value && used.compareAndSet(false, true)) {
+                                update(onSaved, addedOrderId = addedOrderId, change = change)
+                            }
+                        })
+                    }
+                    return@withLock
+                }
+                if (previewing.value) original = next else publish(next)
+                if (addedOrderId != null && !previewing.value &&
+                    before.entries().none { it.id == addedOrderId } && next.orders.any { it.id == addedOrderId }) {
+                    val goal = CalculateGoalUseCase()
+                    if (!goal(before).isComplete && goal(next).isComplete) _celebrations.tryEmit(Unit)
+                }
+                onSaved()
             }
         }
     }
 
-    fun retrySave() = persist(original ?: data.value)
     fun refreshDay() {
         _today.value = LocalDate.now()
         update { it.forDay(today.value) }
@@ -112,20 +146,22 @@ class ShipGoalSession @Inject constructor(
         _draft.value = null
     }
 
-    fun applyAppearance() {
+    fun applyAppearance(onSaved: () -> Unit = {}) {
         endPreview()
         val look = draft.value ?: return
-        val old = appearance.value
-        _appearance.value = look
-        _draft.value = null
         scope.launch {
-            try {
-                writes.withLock { looks.apply(look) }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                if (appearance.value == look) _appearance.value = old
-                _failures.emit(SaveFailure.Appearance)
+            writes.withLock {
+                try {
+                    looks.apply(look)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    _failures.emit(SaveFailure.Appearance)
+                    return@withLock
+                }
+                _appearance.value = look
+                _draft.compareAndSet(look, null)
+                onSaved()
             }
         }
     }

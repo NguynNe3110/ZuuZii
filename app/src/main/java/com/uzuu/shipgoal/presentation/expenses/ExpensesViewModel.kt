@@ -136,8 +136,11 @@ class ExpensesViewModel @Inject constructor(
 
             ExpensesUiEvent.ApplyPlan -> {
                 val pending = staged.value ?: return
-                staged.value = null
-                session.update { current ->
+                session.update(onSaved = {
+                    staged.compareAndSet(pending, null)
+                    feedback.show("Đã áp dụng thay đổi kế hoạch")
+                }, onFailure = { feedback.show("Chưa lưu được. Hãy áp dụng lại kế hoạch.") }) { current ->
+                    if (staged.value !== pending) return@update current
                     val metrics = computeMetrics(
                         pending.expenses,
                         current.orders,
@@ -159,7 +162,6 @@ class ExpensesViewModel @Inject constructor(
                         goalDays = syncedDays
                     )
                 }
-                feedback.show("Đã áp dụng thay đổi kế hoạch")
             }
         }
     }

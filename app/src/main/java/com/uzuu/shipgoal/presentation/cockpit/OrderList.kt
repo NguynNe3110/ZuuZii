@@ -127,7 +127,7 @@ private fun OrderRow(order: DeliveryOrder, editing: Boolean, fresh: Boolean, eve
                 Label(order.title.ifBlank { "Đơn" }, 13, FontWeight.SemiBold, c.Text, Modifier.weight(1f, false))
                 Symbol(Glyph.Edit, 13.dp, c.TextDim)
             }
-            Label(order.timeLabel, 11, color = c.TextDim)
+            Label(order.timeLabel.ifBlank { "Chưa rõ giờ" }, 11, color = c.TextDim)
         }
         BasicText("+" + formatVnd(order.amount), Modifier.widthIn(max = 117.dp), maxLines = 1,
             autoSize = TextAutoSize.StepBased(10.sp, 14.sp, .5.sp),
