@@ -22,7 +22,7 @@ class OverviewViewModel @Inject constructor(
 ) : ViewModel() {
     private val wallet = savedState.getStateFlow("Overview.wallet", "")
     private val selected = savedState.getStateFlow(DAY, LocalDate.now().toEpochDay())
-    private val annual = savedState.getStateFlow(ANNUAL, false)
+    private val mode = savedState.getStateFlow(MODE, ReportMode.MONTH)
     private val metric = savedState.getStateFlow(METRIC, Metric.SPENDING.name)
     private val picker = savedState.getStateFlow(PICKER, "")
 
@@ -32,12 +32,12 @@ class OverviewViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<OverviewUiState> = combine(
-        scoped, selected, annual, metric, picker
-    ) { ledger, selected, annual, metric, picker ->
-        stateFor(ledger.first, selected, annual, metric, picker).copy(wallets = ledger.second, selectedWallet = ledger.third)
+        scoped, selected, mode, metric, picker
+    ) { ledger, selected, mode, metric, picker ->
+        stateFor(ledger.first, selected, mode, metric, picker).copy(wallets = ledger.second, selectedWallet = ledger.third)
     }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000),
-        stateFor(session.ledger.value, selected.value, annual.value, metric.value, picker.value)
+        stateFor(session.ledger.value, selected.value, mode.value, metric.value, picker.value)
     )
 
     fun onEvent(event: OverviewUiEvent) {
@@ -46,14 +46,14 @@ class OverviewViewModel @Inject constructor(
             OverviewUiEvent.ShowMetricPicker -> savedState[PICKER] = METRIC
             OverviewUiEvent.ShowPeriodPicker -> savedState[PICKER] = DAY
             OverviewUiEvent.DismissPicker -> savedState[PICKER] = ""
-            is OverviewUiEvent.SetAnnual -> savedState[ANNUAL] = event.annual
+            is OverviewUiEvent.SetMode -> savedState[MODE] = event.mode
             is OverviewUiEvent.SelectMetric -> {
                 savedState[METRIC] = event.metric.name
                 savedState[PICKER] = ""
             }
             is OverviewUiEvent.SelectPeriod -> {
                 val today = LocalDate.now()
-                val current = if (annual.value) event.period.year == today.year
+                val current = if (mode.value != ReportMode.MONTH) event.period.year == today.year
                     else event.period == YearMonth.from(today)
                 selectDay(if (current) today else event.period.atDay(1))
                 savedState[PICKER] = ""
@@ -61,7 +61,7 @@ class OverviewViewModel @Inject constructor(
             is OverviewUiEvent.SelectDay -> selectDay(event.date)
             OverviewUiEvent.PreviousPeriod -> {
                 val start = uiState.value.start
-                selectDay(if (annual.value) start.minusYears(1) else start.minusMonths(1))
+                selectDay(if (mode.value != ReportMode.MONTH) start.minusYears(1) else start.minusMonths(1))
             }
             OverviewUiEvent.NextPeriod -> selectDay(uiState.value.endExclusive)
         }
@@ -72,15 +72,16 @@ class OverviewViewModel @Inject constructor(
     }
 
     private fun stateFor(
-        ledger: Ledger, epochDay: Long, annual: Boolean, metricName: String, picker: String
+        ledger: Ledger, epochDay: Long, mode: ReportMode, metricName: String, picker: String
     ): OverviewUiState {
         val today = LocalDate.now()
         val day = LocalDate.ofEpochDay(epochDay).coerceAtMost(today)
+        val annual = mode != ReportMode.MONTH
         val start = if (annual) day.withDayOfYear(1) else day.withDayOfMonth(1)
         val end = if (annual) start.plusYears(1) else start.plusMonths(1)
         val metric = Metric.valueOf(metricName)
         return OverviewUiState(
-            today = today, selected = day, annual = annual, metric = metric,
+            today = today, selected = day, mode = mode, metric = metric,
             start = start, endExclusive = end, report = ledger.report(start, end, metric),
             choosingPeriod = picker == DAY, choosingMetric = picker == METRIC
         )
@@ -88,7 +89,7 @@ class OverviewViewModel @Inject constructor(
 
     private companion object {
         const val DAY = "overview.day"
-        const val ANNUAL = "overview.annual"
+        const val MODE = "overview.mode"
         const val METRIC = "overview.metric"
         const val PICKER = "overview.picker"
     }

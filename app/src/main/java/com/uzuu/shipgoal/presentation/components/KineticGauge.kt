@@ -109,6 +109,7 @@ fun HeroGaugeCard(
     onEarnedTargetPositioned: (Offset) -> Unit,
     modifier: Modifier = Modifier,
     onJumpHorizon: ((Horizon) -> Unit)? = null,
+    onProgress: () -> Unit,
     celebration: Int = 0
 ) {
     val colors = ShipColors
@@ -408,6 +409,7 @@ fun HeroGaugeCard(
                         textAlign = TextAlign.Center
                     ),
                     modifier = Modifier
+                        .clickable(onClickLabel = "Xem lịch sử mục tiêu", onClick = onProgress)
                         .graphicsLayer {
                             scaleX = earnedPopScale.value
                             scaleY = earnedPopScale.value

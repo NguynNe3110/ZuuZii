@@ -76,7 +76,8 @@ internal fun CockpitScreen(
                 ) {
                     HeroGaugeCard(
                         state.metrics, impactTrigger, { openPlan(Horizon.WEEK) }, onTarget,
-                        onJumpHorizon = openPlan, celebration = state.celebration
+                        onJumpHorizon = openPlan, celebration = state.celebration,
+                        onProgress = { onEvent(CockpitUiEvent.ToggleGoalHistory) }
                     )
                     Breakdown(state.metrics, openPlan)
                     Row(
@@ -256,7 +257,7 @@ internal fun GoalModeDialog(state: CockpitUiState, onEvent: (CockpitUiEvent) -> 
             onDismissRequest = ::cancel,
             title = { Label("Chế độ mục tiêu ngày", 16, FontWeight.Bold, c.Text) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FrameButton(
                             "Theo kế hoạch",

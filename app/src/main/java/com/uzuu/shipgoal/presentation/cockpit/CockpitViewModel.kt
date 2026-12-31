@@ -57,6 +57,10 @@ class CockpitViewModel @Inject constructor(
             is CockpitUiEvent.Edit -> toggleEditOrderTitle(event.id)
             is CockpitUiEvent.Rename -> renameOrder(event.id, event.title)
             is CockpitUiEvent.Remove -> removeOrder(event.id)
+            is CockpitUiEvent.SelectQuickWallet -> updateData(transform = { data ->
+                if (data.wallets.none { it.id == event.id && !it.archived }) data
+                else data.copy(goalSettings = data.goalSettings.copy(driverWalletId = event.id))
+            })
             CockpitUiEvent.ToggleGoalHistory -> _uiState.update { it.copy(showGoalHistory = !it.showGoalHistory) }
             CockpitUiEvent.ToggleGoalModeDialog -> _uiState.update {
                 it.copy(
@@ -174,7 +178,8 @@ class CockpitViewModel @Inject constructor(
                 session.update { transactions.removeIfCurrent(it, saved) }
             }
         }, onFailure = failed, addedOrderId = order.id) { current ->
-            val named = order.copy(title = order.title.ifBlank { "Đơn #${current.orders.size + 1}" })
+            val named = order.copy(title = order.title.ifBlank { "Đơn #${current.orders.size + 1}" },
+                walletId = current.goalSettings.driverWalletId)
             transactions(current, named.asEntry())
         }
     }

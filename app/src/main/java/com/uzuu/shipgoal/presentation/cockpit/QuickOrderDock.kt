@@ -57,6 +57,31 @@ internal fun QuickOrderDock(
                 }
             }
         }
+        val wallets = state.data.wallets.filterNot { it.archived }
+        val quickWallet = wallets.find { it.id == state.data.goalSettings.driverWalletId }
+        var picking by rememberSaveable { mutableStateOf(false) }
+        Box(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(c.compact)
+                .background(c.SurfaceElevated).press { picking = true }.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (quickWallet != null) com.uzuu.shipgoal.presentation.ledger.WalletBadge(quickWallet)
+                Label("Ví nhận nhanh · " + (quickWallet?.name ?: "Chọn ví"), 13, FontWeight.SemiBold,
+                    c.Text, Modifier.weight(1f), lines = 2)
+                Label("⌄", 16, color = c.TextMuted)
+            }
+            androidx.compose.material3.DropdownMenu(expanded = picking, onDismissRequest = { picking = false },
+                containerColor = c.Surface) {
+                wallets.forEach { wallet ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        leadingIcon = { com.uzuu.shipgoal.presentation.ledger.WalletBadge(wallet) },
+                        text = { Label(wallet.name, color = if (quickWallet == wallet) c.Primary else c.Text, lines = 2) },
+                        onClick = {
+                            picking = false
+                            if (wallet != quickWallet) event(CockpitUiEvent.SelectQuickWallet(wallet.id))
+                        })
+                }
+            }
+        }
         if (state.editingChips) {
             val original = state.data.quickChips
             var values by rememberSaveable(original) { mutableStateOf(original.map { it.toString() }) }

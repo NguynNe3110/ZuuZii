@@ -100,15 +100,22 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
                 .background(colors.Bg)
                 .drawBehind {
                     val origin = if (colors.Detailed) Offset(size.width * .96f, size.height * .08f)
-                        else Offset(size.width * .5f, 0f)
-                    drawRect(Brush.radialGradient(listOf(colors.PrimarySoft, Color.Transparent),
-                        center = origin, radius = size.height * .55f))
+                    else Offset(size.width * .5f, 0f)
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(colors.PrimarySoft, Color.Transparent),
+                            center = origin, radius = size.height * .55f
+                        )
+                    )
                 }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             val wide = maxWidth >= 840.dp && maxHeight >= 480.dp
             val menu = remember(page, wide) { TransactionMenuState() }
-            Row(Modifier.fillMaxSize().then(if (entry == null && !menu.open) Modifier else Modifier.clearAndSetSemantics { })) {
+            Row(
+                Modifier.fillMaxSize()
+                    .then(if (entry == null && !menu.open) Modifier else Modifier.clearAndSetSemantics { })
+            ) {
                 if (wide && !settings) ShipRail(page, ::go, addEntry, menu)
                 Scaffold(
                     modifier = Modifier.weight(1f),
@@ -147,7 +154,11 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
                                     cockpit, wide, innerPadding, impactTrigger,
                                     onTarget = { earnedTargetOffset = it },
                                     animate = { amount, origin ->
-                                        flyingChipController.launch(origin, earnedTargetOffset, "+" + formatShortK(amount))
+                                        flyingChipController.launch(
+                                            origin,
+                                            earnedTargetOffset,
+                                            "+" + formatShortK(amount)
+                                        )
                                     },
                                     openPlan = {
                                         expenses.onEvent(ExpensesUiEvent.Filter(it))
@@ -159,10 +170,18 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
                                 ExpensesRoute(expenses, wide, innerPadding)
                             }
                             composable(Destination.Ledger.name) { LedgerScreen(::edit, body, ledger) }
-                            composable(Destination.Overview.name) { OverviewScreen(::edit, body) }
+                            composable(Destination.Overview.name) {
+                                OverviewScreen(::edit, body, onLedger = { month, wallet ->
+                                    ledger.onEvent(LedgerUiEvent.SelectWallet(wallet))
+                                    ledger.onEvent(LedgerUiEvent.SelectPeriod(month))
+                                    go(Destination.Ledger)
+                                })
+                            }
                             composable(Destination.Settings.name) {
                                 SettingsScreen(
                                     uiState.metrics.earned, uiState.metrics.dailyTarget,
+                                    goals = uiState.data.goalSettings,
+                                    quickWallet = uiState.data.wallets.find { it.id == uiState.data.goalSettings.driverWalletId }?.name,
                                     onPreview = {
                                         event(ShipGoalUiEvent.StartPreview)
                                         nav.popBackStack()
@@ -184,9 +203,10 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
                         }
                         BackHandler(enabled = entry == null && (settings || uiState.previewing)) { back() }
                         if (!menu.open && entry == null) {
-                            ToastHost(uiState.toast, Modifier.align(Alignment.BottomCenter)
-                                .padding(horizontal = 12.dp)
-                                .padding(bottom = innerPadding.calculateBottomPadding() + if (wide || settings) 14.dp else 24.dp)
+                            ToastHost(
+                                uiState.toast, Modifier.align(Alignment.BottomCenter)
+                                    .padding(horizontal = 12.dp)
+                                    .padding(bottom = innerPadding.calculateBottomPadding() + if (wide || settings) 14.dp else 24.dp)
                             ) { event(ShipGoalUiEvent.Undo) }
                         }
                     }
@@ -196,7 +216,8 @@ fun ShipGoalApp(viewModel: ShipGoalViewModel) {
             TransactionMenu(menu, wide, addEntry) { openTool(LedgerToolDialog.Transfer) }
             LedgerToolDialogs(ledgerState, ledger::onEvent)
             GoalModeDialog(cockpitState) { cockpit.onEvent(it) }
-            EntryHost(entry,
+            EntryHost(
+                entry,
                 onSave = { event(ShipGoalUiEvent.SaveEntry(it)) },
                 onDelete = { event(ShipGoalUiEvent.DeleteEntry(it)) },
                 onDismiss = dismissOverlay

@@ -67,12 +67,17 @@ internal fun moneyIcon(category: String): ImageVector = when (category) {
 }
 
 @Composable
-internal fun TransactionLine(entry: MoneyEntry, timeline: Boolean, onEdit: (MoneyEntry) -> Unit) {
+internal fun TransactionLine(entry: MoneyEntry, timeline: Boolean, onEdit: (MoneyEntry) -> Unit, walletName: String?) {
     val c = ShipColors
     val ink = if (entry.income) c.Income else c.Expense
     val hasNote = entry.note.isNotBlank() && entry.note != entry.category
     val detail = listOfNotNull(
-        entry.category.takeIf { hasNote }, entry.time.takeUnless { timeline }
+        entry.category.takeIf { hasNote }, entry.time.takeUnless { timeline || it.isBlank() }, walletName,
+        when (entry.goalRole) {
+            com.uzuu.shipgoal.domain.model.GoalRole.DELIVERY -> if (entry.countsAsOrder) "Đơn chạy" else "Tiền công"
+            com.uzuu.shipgoal.domain.model.GoalRole.LEGACY_UNKNOWN -> "Chưa phân loại"
+            else -> null
+        }
     ).joinToString(" · ")
     val gutters = if (timeline) 12.dp else 0.dp
     Row(Modifier.fillMaxWidth().padding(horizontal = gutters)

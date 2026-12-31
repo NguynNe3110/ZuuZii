@@ -79,14 +79,14 @@ private fun LedgerContent(
     ) {
         val split = maxWidth >= 680.dp && maxWidth > maxHeight
         val density = LocalDensity.current
-        val list = key(period) { rememberLazyListState() }
+        val list = key(period, state.selectedWallet) { rememberLazyListState() }
         var height by remember { mutableIntStateOf(0) }
-        var hidden by rememberSaveable(period) { mutableFloatStateOf(0f) }
+        var hidden by rememberSaveable(period, state.selectedWallet) { mutableFloatStateOf(0f) }
         var pull by remember(period) { mutableFloatStateOf(0f) }
         val threshold = with(density) { 88.dp.toPx() }
         val older = state.older
         val newer = state.newer
-        val connection = remember(period, older, newer, threshold, split) {
+        val connection = remember(period, older, newer, threshold, split, list) {
             object : NestedScrollConnection {
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                     // Use the list's actual displacement, excluding overscroll. There is no
@@ -117,7 +117,7 @@ private fun LedgerContent(
             }
         }
         val header: @Composable () -> Unit = {
-            Column {
+            Column(Modifier.background(c.Surface)) {
                 LedgerHeader(period, totals) { onEvent(LedgerUiEvent.ShowPeriodPicker) }
                 WalletFilter(state.wallets, state.selectedWallet) { onEvent(LedgerUiEvent.SelectWallet(it)) }
                 LedgerToolBar(state, onEvent)
@@ -152,7 +152,7 @@ private fun LedgerContent(
                         val transfers = moves[day].orEmpty().associateBy { it.id }
                         items(rows.sortedByDescending { it.first }, key = { "row:" + it.second }) { (_, id) ->
                             val entry = entries[id]
-                            if (entry != null) TransactionLine(entry, timeline = true, onEdit)
+                            if (entry != null) TransactionLine(entry, timeline = true, onEdit, state.wallets.find { it.id == entry.walletId }?.name)
                             else transfers[id]?.let { move ->
                                 fun name(key: String) = state.wallets.find { it.id == key }?.name ?: "Ví cũ"
                                 Row(Modifier.fillMaxWidth().press { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.EditTransfer(move))) }

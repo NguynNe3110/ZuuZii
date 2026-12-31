@@ -42,16 +42,17 @@ internal fun Metric.format(value: Long) = if (this == Metric.COUNT) "$value kho�
 @Composable
 fun OverviewScreen(
     onEdit: (MoneyEntry) -> Unit, modifier: Modifier = Modifier,
+    onLedger: (YearMonth, String) -> Unit,
     viewModel: OverviewViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    OverviewContent(state, viewModel::onEvent, onEdit, modifier)
+    OverviewContent(state, viewModel::onEvent, onEdit, modifier, onLedger)
 }
 
 @Composable
 private fun OverviewContent(
     state: OverviewUiState, event: (OverviewUiEvent) -> Unit,
-    onEdit: (MoneyEntry) -> Unit, modifier: Modifier
+    onEdit: (MoneyEntry) -> Unit, modifier: Modifier, onLedger: (YearMonth, String) -> Unit
 ) {
     val c = ShipColors
     val metric = state.metric
@@ -70,6 +71,9 @@ private fun OverviewContent(
         val inset = if (maxWidth < 353.dp) 12.dp else 16.dp
         val shape = RoundedCornerShape(20.dp)
         val frame = Modifier.clip(shape).background(c.Surface).border(1.dp, if (c.Detailed) c.Thread else c.BorderStrong, shape)
+        val months = remember(state.report, metric, state.selected, state.mode) {
+            if (state.mode == ReportMode.MONTHS) MonthlySummary(state.report, metric, state.selected.monthValue) else null
+        }
         val chart: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth().then(if (split) Modifier else Modifier
                 .clip(topCorners).background(c.Surface)
@@ -78,7 +82,10 @@ private fun OverviewContent(
                 com.uzuu.shipgoal.presentation.ledger.WalletFilter(state.wallets, state.selectedWallet) {
                     event(OverviewUiEvent.SelectWallet(it))
                 }
-                DayGrid(state, palette, tone, Modifier.fillMaxWidth().padding(horizontal = inset + 1.dp)) { day ->
+                if (months != null) MonthBars(state, months, tone) { month ->
+                    event(OverviewUiEvent.SelectDay(state.start.withMonth(month)))
+                    scope.launch { scroll.animateScrollToItem(if (split) 0 else 2) }
+                } else DayGrid(state, palette, tone, Modifier.fillMaxWidth().padding(horizontal = inset + 1.dp)) { day ->
                     event(OverviewUiEvent.SelectDay(day))
                     if (split) scope.launch { scroll.scrollToItem(0) }
                     else scope.launch {
@@ -93,7 +100,14 @@ private fun OverviewContent(
                 }
             }
         }
-        val details: LazyListScope.() -> Unit = {
+        val details: LazyListScope.() -> Unit = details@{
+            if (months != null) {
+                item("detail") {
+                    MonthBreakdown(state, months, tone, onCalendar = { event(OverviewUiEvent.SetMode(ReportMode.MONTH)) },
+                        onLedger = { onLedger(YearMonth.from(state.selected), state.selectedWallet) })
+                }
+                return@details
+            }
             item("detail") {
                 val edge = Modifier.overviewDetail(tone, split, rows.isEmpty(), inset)
                 Column(edge) {
@@ -113,7 +127,7 @@ private fun OverviewContent(
             itemsIndexed(rows, key = { _, row -> "entry:${row.order}:${row.id}" }) { index, entry ->
                 val last = index == rows.lastIndex
                 Column(Modifier.overviewDetail(tone, split, last, inset, first = false)) {
-                    TransactionLine(entry, timeline = false, onEdit)
+                    TransactionLine(entry, timeline = false, onEdit, state.wallets.find { it.id == entry.walletId }?.name)
                     if (!last) HorizontalDivider(color = c.Border)
                 }
             }
@@ -196,15 +210,14 @@ private fun OverviewControls(state: OverviewUiState, event: (OverviewUiEvent) ->
     val shape = if (c.Detailed) c.compact else RoundedCornerShape(11.dp)
     Row(Modifier.fillMaxWidth().padding(vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(false, true).forEach { year ->
-            val active = state.annual == year
-            FrameButton(if (year) "Năm" else "Tháng",
-                Modifier.widthIn(min = if (c.Detailed) 68.dp else 50.dp).semantics { selected = active },
-                active = active, size = 12, weight = FontWeight.SemiBold) { event(OverviewUiEvent.SetAnnual(year)) }
+        ReportMode.entries.forEach { mode ->
+            val active = state.mode == mode
+            FrameButton(mode.label, Modifier.weight(if (mode == ReportMode.MONTHS) 1.45f else 1f)
+                .semantics { selected = active }, active = active, size = 12, padding = 2.dp,
+                weight = FontWeight.SemiBold) { event(OverviewUiEvent.SetMode(mode)) }
         }
-        Spacer(Modifier.weight(1f))
         Box {
-            Row(Modifier.width(129.dp).heightIn(min = 42.dp).clip(shape)
+            Row(Modifier.width(108.dp).heightIn(min = 42.dp).clip(shape)
                 .background(c.SurfaceElevated).border(1.dp, c.Thread, shape)
                 .press(description = "Chọn chỉ số") { event(OverviewUiEvent.ShowMetricPicker) }
                 .padding(start = 14.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
@@ -257,7 +270,7 @@ private fun OverviewHeader(
                         textAlign = TextAlign.Center, lineHeight = 34.8.sp))
                 Emblem(40.dp, Modifier.graphicsLayer { if (c.ThemeKey != "pulse") scaleX = -1f })
             }
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            if (state.mode != ReportMode.MONTHS) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
                 Label("0", 11, color = c.TextMuted)

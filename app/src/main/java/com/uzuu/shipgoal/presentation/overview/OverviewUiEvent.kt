@@ -8,7 +8,7 @@ sealed interface OverviewUiEvent {
     data class SelectDay(val date: LocalDate) : OverviewUiEvent
     data class SelectMetric(val metric: Metric) : OverviewUiEvent
     data class SelectPeriod(val period: YearMonth) : OverviewUiEvent
-    data class SetAnnual(val annual: Boolean) : OverviewUiEvent
+    data class SetMode(val mode: ReportMode) : OverviewUiEvent
     data object PreviousPeriod : OverviewUiEvent
     data object NextPeriod : OverviewUiEvent
     data class SelectWallet(val id: String) : OverviewUiEvent

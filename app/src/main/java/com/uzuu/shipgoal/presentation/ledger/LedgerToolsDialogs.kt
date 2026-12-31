@@ -370,7 +370,7 @@ private fun ReconcileDialog(state: LedgerUiState, walletId: String, onEvent: (Le
         onDismissRequest = { onEvent(LedgerUiEvent.OpenTool(LedgerToolDialog.Wallets)) },
         title = { Label("Đối soát ${wallet.name}", 16, FontWeight.Bold, c.Text) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label(
                     if (res.known) "Số dư trên sổ: ${formatVnd(res.balance)}" else "Chưa có số dư đầu kỳ",
                     13, FontWeight.Medium, c.TextMuted

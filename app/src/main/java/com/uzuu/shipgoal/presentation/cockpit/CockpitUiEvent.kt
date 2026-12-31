@@ -15,6 +15,7 @@ sealed interface CockpitUiEvent {
     data class Rename(val id: String, val title: String) : CockpitUiEvent
     data class Remove(val id: String) : CockpitUiEvent
     data object ApplyGoal : CockpitUiEvent
+    data class SelectQuickWallet(val id: String) : CockpitUiEvent
     data object ToggleGoalHistory : CockpitUiEvent
     data object ToggleGoalModeDialog : CockpitUiEvent
     data class SetGoalMode(val mode: GoalMode) : CockpitUiEvent

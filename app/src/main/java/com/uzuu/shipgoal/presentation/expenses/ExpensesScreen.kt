@@ -37,33 +37,6 @@ internal fun ExpensesScreen(
     val c = ShipColors
     val modifier = Modifier.fillMaxSize().padding(padding)
     Column(modifier) {
-        if (state.hasStagedChanges) {
-            val preview = state.preview
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(c.PrimarySoft)
-                    .border(1.dp, c.Primary.copy(alpha = .4f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Label("Xem trước kế hoạch", 13, FontWeight.Bold, c.Text)
-                    if (preview != null) {
-                        Label(
-                            "${formatVnd(preview.beforeTarget)} → ${formatVnd(preview.afterTarget)}\nCòn thiếu ${
-                                formatVnd(
-                                    preview.afterRemaining
-                                )
-                            }\n${preview.reason}",
-                            12, color = c.TextMuted, lines = 6
-                        )
-                    }
-                }
-                FrameButton("Hủy", small = true) { event(ExpensesUiEvent.DiscardPlan) }
-                FrameButton("Áp dụng", primary = true, small = true) { event(ExpensesUiEvent.ApplyPlan) }
-            }
-        }
         if (wide) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp)) {
@@ -80,6 +53,37 @@ internal fun ExpensesScreen(
             ) {
                 Schedule(state, event)
                 PlannedExpenses(state.plan, event)
+            }
+        }
+        state.preview?.let { preview ->
+            BoxWithConstraints(Modifier.fillMaxWidth().background(c.Surface)) {
+                val maxPanel = maxHeight * .56f
+                Column(Modifier.fillMaxWidth().heightIn(max = maxPanel).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Label("Chưa lưu", 12, FontWeight.Bold, c.Primary, Modifier.weight(.85f))
+                        Label("Hiện tại", 12, color = c.TextMuted, modifier = Modifier.weight(1f), lines = 2)
+                        Label("Sau áp dụng", 12, FontWeight.SemiBold, c.Text, Modifier.weight(1f), lines = 2)
+                    }
+                    listOf(Triple("Mục tiêu", preview.beforeTarget, preview.afterTarget),
+                        Triple("Còn thiếu", preview.beforeRemaining, preview.afterRemaining)).forEach { (label, before, after) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Label(label, 12, color = c.TextMuted, modifier = Modifier.weight(.85f), lines = 2)
+                            listOf(before, after).forEachIndexed { index, amount ->
+                                BasicText(formatVnd(amount), Modifier.weight(1f), maxLines = 1,
+                                    autoSize = TextAutoSize.StepBased(9.sp, 14.sp, .5.sp),
+                                    style = TextStyle(fontFamily = ShipFont, color = if (index == 0) c.TextMuted else c.Text,
+                                        fontWeight = if (index == 0) FontWeight.Normal else FontWeight.Bold))
+                            }
+                        }
+                    }
+                    Label(preview.reason, 12, color = c.TextMuted, lines = 4)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FrameButton("Hủy", Modifier.weight(1f)) { event(ExpensesUiEvent.DiscardPlan) }
+                        FrameButton("Áp dụng", Modifier.weight(1.4f), primary = true) { event(ExpensesUiEvent.ApplyPlan) }
+                    }
+                }
             }
         }
     }
