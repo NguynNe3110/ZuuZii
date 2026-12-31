@@ -21,6 +21,19 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "edition"
+    productFlavors {
+        create("free") {
+            dimension = "edition"
+            buildConfigField("boolean", "PREMIUM", "false")
+        }
+        create("premium") {
+            dimension = "edition"
+            applicationIdSuffix = ".premium"
+            buildConfigField("boolean", "PREMIUM", "true")
+        }
+    }
+
     buildTypes {
         release {
             optimization {
@@ -32,6 +45,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
