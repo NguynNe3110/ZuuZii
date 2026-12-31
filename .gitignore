@@ -1,4 +1,8 @@
 *.iml
+*.jks
+*.keystore
+*.p12
+*.dpapi
 .gradle
 /local.properties
 /.idea/caches

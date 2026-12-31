@@ -15,8 +15,8 @@ android {
         applicationId = "com.uzuu.shipgoal"
         minSdk = 28
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.9.0"
+        versionCode = providers.gradleProperty("shipgoalVersionCode").orNull?.toInt() ?: 2
+        versionName = providers.gradleProperty("shipgoalVersionName").orNull ?: "1.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,8 +34,22 @@ android {
         }
     }
 
+    val uploadStore = providers.environmentVariable("SHIPGOAL_UPLOAD_STORE").orNull
+    if (uploadStore != null) {
+        signingConfigs.create("upload") {
+            storeFile = file(uploadStore)
+            storeType = "PKCS12"
+            storePassword = providers.environmentVariable("SHIPGOAL_UPLOAD_PASSWORD").get()
+            keyAlias = "upload"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
+            if (uploadStore != null) {
+                signingConfig = signingConfigs.getByName("upload")
+            }
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
