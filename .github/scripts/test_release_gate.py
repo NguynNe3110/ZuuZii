@@ -3,13 +3,13 @@ from release_gate import check_ci, version
 
 
 class ReleaseGateTest(unittest.TestCase):
-    def test_flavors(self):
-        self.assertEqual(version("free-v1.9.1"), ("free", "1.9.1", 1009001))
-        self.assertEqual(version("premium-v1.10.0"), ("premium", "1.10.0", 1010000))
+    def test_release_versions(self):
+        self.assertEqual(version("v1.9.1"), ("1.9.1", 1009001))
+        self.assertEqual(version("v1.10.0"), ("1.10.0", 1010000))
 
     def test_invalid_versions(self):
-        for tag in ("v1.9.1", "free-v1.9", "free-v1.09.2", "premium-v1.1000.0",
-                    "free-v2100.0.1", "free-v1.0.0-rc", "free-v1.2.3\n"):
+        for tag in ("free-v1.9.1", "premium-v1.9.1", "v1.9", "v1.09.2", "v1.1000.0",
+                    "v2100.0.1", "v1.0.0-rc", "v1.2.3\n"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 version(tag)
 

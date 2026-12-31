@@ -12,26 +12,15 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.uzuu.shipgoal"
+        applicationId = "com.uzuu.zuuzii"
         minSdk = 28
         targetSdk = 37
+        val googleClient = providers.gradleProperty("SHIPGOAL_GOOGLE_WEB_CLIENT_ID").orNull.orEmpty()
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleClient\"")
         versionCode = providers.gradleProperty("shipgoalVersionCode").orNull?.toInt() ?: 2
         versionName = providers.gradleProperty("shipgoalVersionName").orNull ?: "1.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    flavorDimensions += "edition"
-    productFlavors {
-        create("free") {
-            dimension = "edition"
-            buildConfigField("boolean", "PREMIUM", "false")
-        }
-        create("premium") {
-            dimension = "edition"
-            applicationIdSuffix = ".premium"
-            buildConfigField("boolean", "PREMIUM", "true")
-        }
     }
 
     val uploadStore = providers.environmentVariable("SHIPGOAL_UPLOAD_STORE").orNull
@@ -79,6 +68,11 @@ configurations.configureEach {
 }
 
 dependencies {
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("com.google.android.gms:play-services-auth:21.4.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation(libs.hilt.android)
     implementation(libs.androidx.hilt.compose)
     ksp(libs.hilt.compiler)

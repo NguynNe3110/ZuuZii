@@ -8,5 +8,9 @@ data class BackupUiState(
     val message: String = "",
     val busy: Boolean = false,
     val pending: ShipGoalPersistedData? = null,
+    val accountChoice: AccountChoice? = null,
+    val page: com.uzuu.shipgoal.data.remote.DrivePage? = null,
     val restored: Boolean = false
 )
+
+data class AccountChoice(val email: String, val profile: String, val existing: Boolean)

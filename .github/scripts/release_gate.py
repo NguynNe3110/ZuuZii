@@ -7,14 +7,14 @@ import time
 
 
 def version(tag):
-    match = re.fullmatch(r"(free|premium)-v([1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})", tag)
+    match = re.fullmatch(r"v([1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})", tag)
     if not match:
-        raise ValueError("Expected free-vX.Y.Z or premium-vX.Y.Z")
-    edition, major, minor, patch = match.groups()
+        raise ValueError("Expected vX.Y.Z")
+    major, minor, patch = match.groups()
     code = int(major) * 1_000_000 + int(minor) * 1000 + int(patch)
     if code > 2_100_000_000:
         raise ValueError("versionCode exceeds Play limit")
-    return edition, f"{major}.{minor}.{patch}", code
+    return f"{major}.{minor}.{patch}", code
 
 
 def api(path):
@@ -44,8 +44,8 @@ def check_ci(sha, fetch=api, wait=time.sleep):
 
 
 if __name__ == "__main__":
-    edition, name, code = version(os.environ["GITHUB_REF_NAME"])
+    name, code = version(os.environ["GITHUB_REF_NAME"])
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     check_ci(sha)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        print(f"edition={edition}\nname={name}\ncode={code}\nsha={sha}", file=out)
+        print(f"name={name}\ncode={code}\nsha={sha}", file=out)

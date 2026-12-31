@@ -73,6 +73,7 @@ class LedgerUseCaseTest {
         for (bad in listOf(
             "{}", "[]", """{"schemaVersion":77,"orders":[],"expenses":[]}""",
             backup.export(empty.copy(records = listOf(amount, amount))),
+            backup.export(empty.copy(records = listOf(amount.copy(walletId = "missing")))),
             backup.export(empty.copy(records = listOf(amount.copy(amount = 0))))
         )) {
             assertTrue(runCatching { backup.restore(bad) }.isFailure)

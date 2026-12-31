@@ -41,6 +41,33 @@ class ShipGoalSession @Inject constructor(
     private val _failures = MutableSharedFlow<SaveFailure>(extraBufferCapacity = 1)
     val failures = _failures.asSharedFlow()
     private val writes = Mutex()
+    private var generation = 0L
+    private val _account = MutableStateFlow<String?>(null)
+    val account = _account.asStateFlow()
+    val premium = PremiumAccess(scope)
+
+    // Serialize account switches and restores with normal ledger writes.
+    suspend fun replaceLedger(
+        expected: ShipGoalPersistedData,
+        accountEmail: String?,
+        persist: suspend () -> ShipGoalPersistedData
+    ) = writes.withLock {
+        check(status.value == SessionStatus.Ready && !previewing.value && data.value == expected)
+        _status.value = SessionStatus.Loading
+        try {
+            withContext(NonCancellable) {
+                val next = persist()
+                generation++
+                if (_account.value != accountEmail) premium.reset(accountEmail != null)
+                _account.value = accountEmail
+                _draft.value = null
+                publish(next)
+            }
+        } finally {
+            _status.value = SessionStatus.Ready
+        }
+    }
+
     private var original: ShipGoalPersistedData? = null
 
     init { reload() }
@@ -86,8 +113,13 @@ class ShipGoalSession @Inject constructor(
             onSaved()
             return
         }
+        val requestedGeneration = generation
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             writes.withLock {
+                if (requestedGeneration != generation) {
+                    onFailure?.invoke()
+                    return@withLock
+                }
                 // Preview may have opened while this real write waited for the lock.
                 val before = original ?: data.value
                 val next = change(before)
@@ -103,7 +135,7 @@ class ShipGoalSession @Inject constructor(
                     if (onFailure != null) onFailure() else {
                         val used = java.util.concurrent.atomic.AtomicBoolean()
                         _failures.emit(SaveFailure.Ledger {
-                            if (!previewing.value && used.compareAndSet(false, true)) {
+                            if (requestedGeneration == generation && !previewing.value && used.compareAndSet(false, true)) {
                                 update(onSaved, addedOrderId = addedOrderId, change = change)
                             }
                         })
@@ -128,7 +160,7 @@ class ShipGoalSession @Inject constructor(
     fun changeAppearance(look: Appearance) { _draft.value = look }
 
     fun startPreview() {
-        if (previewing.value) return
+        if (status.value != SessionStatus.Ready || previewing.value) return
         original = data.value
         _previewing.value = true
     }

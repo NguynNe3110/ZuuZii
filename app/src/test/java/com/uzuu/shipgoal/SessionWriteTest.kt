@@ -145,4 +145,26 @@ class SessionWriteTest {
         assertEquals(2, attempts)
         assertEquals("Sửa sau lỗi", disk.entries().single().note)
     }
+
+    @Test fun previousProfileRetryCannotWriteToCurrentAccount() = runBlocking {
+        fail = true
+        session.update { transactions(it, first) }
+        fail = false
+        session.replaceLedger(session.data.value, "account") { ShipGoalPersistedData() }
+        retries.single()()
+        assertEquals(1, attempts)
+        assertTrue(session.data.value.entries().isEmpty())
+    }
+
+    @Test fun failedSwitchPreservesCurrentSessionAndStaleRestoreIsRejected() = runBlocking {
+        val before = session.data.value
+        assertTrue(runCatching {
+            session.replaceLedger(before, "account") { throw IOException() }
+        }.isFailure)
+        assertNull(session.account.value)
+        assertEquals(SessionStatus.Ready, session.status.value)
+        session.update { transactions(it, first) }
+        assertTrue(runCatching { session.replaceLedger(before, null) { before } }.isFailure)
+        assertEquals(first.id, session.data.value.entries().single().id)
+    }
 }

@@ -1,9 +1,6 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('free','premium')]
-    [string]$Edition,
-    [Parameter(Mandatory)]
     [string]$Version
 )
 $ErrorActionPreference = 'Stop'
@@ -15,13 +12,13 @@ try {
     if ($LASTEXITCODE) { throw 'Fetch failed.' }
     $sha = git rev-parse HEAD
     if (!$sha -or $sha -ne (git rev-parse origin/main)) { throw 'Update main before tagging.' }
-    $tag = "$($Edition.ToLowerInvariant())-v$Version"
-    if ($tag -cnotmatch '^(free|premium)-v([1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\z' -or
+    $tag = "v$Version"
+    if ($tag -cnotmatch '^v([1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\z' -or
         ([version]$Version -gt [version]'2100.0.0')) { throw 'Invalid release version.' }
-    $tags = git tag --list "$($Edition.ToLowerInvariant())-v*"
+    $tags = git tag --list "v*"
     if ($LASTEXITCODE) { throw 'Cannot read tags.' }
     foreach ($previous in $tags) {
-        if ($previous -match '-v([0-9]+\.[0-9]+\.[0-9]+)$' -and [version]$Matches[1] -ge [version]$Version) {
+        if ($previous -match '^v([0-9]+\.[0-9]+\.[0-9]+)$' -and [version]$Matches[1] -ge [version]$Version) {
             throw "Version must be newer than $previous"
         }
     }

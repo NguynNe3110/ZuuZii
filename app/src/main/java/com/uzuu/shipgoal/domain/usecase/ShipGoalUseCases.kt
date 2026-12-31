@@ -35,6 +35,10 @@ class BackupUseCase @Inject constructor(private val repository: ShipGoalReposito
         }) { "Chuyển ví không hợp lệ hoặc bị trùng." }
         require(data.goalDays.distinctBy { it.date }.size == data.goalDays.size) { "Mục tiêu ngày bị trùng." }
         require(data.wallets.distinctBy { it.id }.size == data.wallets.size) { "Danh sách ví bị trùng." }
+        val walletIds = data.wallets.mapTo(mutableSetOf()) { it.id }
+        require(walletIds.none { it.isBlank() } && entries.all { it.walletId in walletIds } &&
+            data.transfers.all { it.fromWalletId in walletIds && it.toWalletId in walletIds } &&
+            data.checkpoints.all { it.walletId in walletIds }) { "Bản sao tham chiếu ví không tồn tại." }
         require(data.checkpoints.distinctBy { it.id }.size == data.checkpoints.size) { "Mốc đối soát bị trùng." }
         return data.forDay(LocalDate.now())
     }

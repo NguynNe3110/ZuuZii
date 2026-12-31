@@ -45,8 +45,8 @@ internal fun BackupDialog(
             onDismissRequest = cancel,
             title = { Text("Thay thế dữ liệu hiện tại?") },
             text = {
-                Text("Bản sao có ${pending.orders.size} đơn, ${pending.records.size} giao dịch khác và " +
-                    "${pending.expenses.size} khoản dự kiến. Khôi phục sẽ thay thế toàn bộ dữ liệu hiện tại.")
+                Text("Bản sao có ${pending.wallets.size} ví, ${pending.transfers.size} lần chuyển, ${pending.orders.size} đơn, ${pending.records.size} giao dịch khác và " +
+                    "${pending.expenses.size} khoản dự kiến. Khôi phục sẽ thay thế toàn bộ sổ. Bản trước khi thay được giữ trên máy.")
             },
             confirmButton = {
                 TextButton(onClick = { send(BackupUiEvent.ConfirmRestore) }) { Text("Khôi phục") }
@@ -62,6 +62,11 @@ internal fun BackupDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Bản sao gồm đơn, thu chi, kế hoạch và các nút cộng nhanh. Giao diện được lưu riêng.")
+                GoogleDriveControls(viewModel, state.busy)
+                TextButton(enabled = !state.busy, onClick = viewModel::undoRestore) {
+                    Text("Xem bản trước lần khôi phục gần nhất")
+                }
+                if (state.message.isNotBlank()) Text(state.message)
                 Button(
                     onClick = { save.launch("ShipGoal-${LocalDate.now()}.json") },
                     modifier = Modifier.fillMaxWidth(), enabled = !state.busy
@@ -87,7 +92,6 @@ internal fun BackupDialog(
                     ) { Text("Nhập dữ liệu") }
                 }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (state.message.isNotBlank()) Text(state.message)
             }
         },
         confirmButton = { TextButton(onClick = close, enabled = !state.busy) { Text("Đóng") } }

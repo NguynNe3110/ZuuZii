@@ -134,3 +134,6 @@ fun resolveColors(look: Appearance, systemDark: Boolean): ShipColorScheme {
         ArcEnd = arc.getOrNull(2) ?: if (dark) paint.mix(text, .3f) else text
     )
 }
+
+internal fun Appearance.withAccess(premium: Boolean): Appearance =
+    if (!premium && ShipPalettes[theme]?.premium == true) copy(theme = "original", accent = "") else this

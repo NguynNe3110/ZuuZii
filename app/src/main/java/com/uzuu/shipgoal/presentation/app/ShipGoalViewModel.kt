@@ -1,5 +1,6 @@
 package com.uzuu.shipgoal.presentation.app
 
+import com.uzuu.shipgoal.presentation.theme.withAccess
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.uzuu.shipgoal.domain.model.*
@@ -27,8 +28,8 @@ class ShipGoalViewModel @Inject constructor(
 
     val uiState = combine(
         content,
-        session.appearance,
-        session.draft,
+        combine(session.appearance, session.premium.active) { look, premium -> look.withAccess(premium) },
+        combine(session.draft, session.premium.active) { look, premium -> look?.withAccess(premium) },
         session.previewing,
         feedback.toast
     ) { state, look, draft, previewing, toast ->

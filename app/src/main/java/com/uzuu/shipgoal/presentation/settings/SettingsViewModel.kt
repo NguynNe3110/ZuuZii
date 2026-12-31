@@ -1,5 +1,7 @@
 package com.uzuu.shipgoal.presentation.settings
 
+import com.uzuu.shipgoal.presentation.theme.ShipPalettes
+import com.uzuu.shipgoal.presentation.theme.withAccess
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.uzuu.shipgoal.domain.model.Appearance
@@ -17,11 +19,11 @@ class SettingsViewModel @Inject constructor(
     private val session: ShipGoalSession
 ) : ViewModel() {
     private val dialog = MutableStateFlow<SettingsDialog?>(null)
-    private val currentLook get() = session.draft.value ?: session.appearance.value
+    private val currentLook get() = (session.draft.value ?: session.appearance.value).withAccess(session.premium.active.value)
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(session.appearance, session.draft, dialog) { saved, draft, open ->
-            SettingsUiState(draft ?: saved, open)
+        combine(session.appearance, session.draft, dialog, session.premium.active) { saved, draft, open, premium ->
+            SettingsUiState((draft ?: saved).withAccess(premium), open, premium)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsUiState(currentLook))
 
     fun onEvent(event: SettingsUiEvent) {
@@ -30,6 +32,8 @@ class SettingsViewModel @Inject constructor(
         when (event) {
             is SettingsUiEvent.SelectMode -> session.changeAppearance(look.copy(mode = event.mode))
             is SettingsUiEvent.SelectTheme -> {
+                val palette = ShipPalettes[event.theme] ?: return
+                if (palette.premium && !session.premium.active.value) return
                 if (look.theme != event.theme) {
                     session.changeAppearance(look.copy(theme = event.theme, accent = ""))
                 }

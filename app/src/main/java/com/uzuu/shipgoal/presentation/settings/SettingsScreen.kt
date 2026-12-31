@@ -308,7 +308,7 @@ private val inks = linkedMapOf(
 )
 
 @Composable
-private fun PaletteGrid(look: Appearance, onEvent: (SettingsUiEvent) -> Unit) {
+private fun PaletteGrid(look: Appearance, hasPremium: Boolean, onEvent: (SettingsUiEvent) -> Unit) {
     val c = ShipColors
     val shape = RoundedCornerShape(14.dp)
     val large = LocalDensity.current.fontScale > 1.2f
@@ -332,6 +332,7 @@ private fun PaletteGrid(look: Appearance, onEvent: (SettingsUiEvent) -> Unit) {
         }
     }
     for (premium in listOf(false, true)) {
+        if (premium && !hasPremium) continue
         SectionTitle(if (premium) "Bộ sưu tập Premium" else "Màu Basic", premium)
         val columns = if (large) 2 else if (premium) 3 else 4
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -368,7 +369,7 @@ private fun PaletteOptions(state: SettingsUiState, onEvent: (SettingsUiEvent) ->
     val c = ShipColors
     val look = state.look
     val shape = RoundedCornerShape(14.dp)
-    PaletteGrid(look, onEvent)
+    PaletteGrid(look, state.premium, onEvent)
     HorizontalDivider(color = c.Border)
     val accent = look.accent.removePrefix("#").toIntOrNull(16)?.let { Color(it or 0xff000000.toInt()) }
         ?: ShipPalettes.getValue(c.ThemeKey).accent
@@ -471,7 +472,7 @@ internal fun PreviewPaletteSheet(onDismiss: () -> Unit, viewModel: SettingsViewM
                 Label("Đổi giao diện thử", 16, FontWeight.Bold, c.Text, Modifier.weight(1f), lines = 2)
                 FrameButton("Xong", onClick = onDismiss)
             }
-            PaletteGrid(state.look) { event ->
+            PaletteGrid(state.look, state.premium) { event ->
                 viewModel.onEvent(event)
                 if (event is SettingsUiEvent.SelectTheme) onDismiss()
             }

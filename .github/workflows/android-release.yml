@@ -2,7 +2,7 @@ name: Android release
 
 on:
   push:
-    tags: ['free-v*', 'premium-v*']
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -14,7 +14,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
-      edition: ${{ steps.check.outputs.edition }}
       name: ${{ steps.check.outputs.name }}
       code: ${{ steps.check.outputs.code }}
       sha: ${{ steps.check.outputs.sha }}
@@ -30,11 +29,10 @@ jobs:
 
   package:
     needs: gate
-    environment: release-${{ needs.gate.outputs.edition }}
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      EDITION: ${{ needs.gate.outputs.edition }}
       VERSION: ${{ needs.gate.outputs.name }}
       CODE: ${{ needs.gate.outputs.code }}
       COMMIT: ${{ needs.gate.outputs.sha }}
@@ -60,7 +58,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$COMMIT"
           python3 .github/scripts/release_gate.py
 
-      - name: Sign the selected edition
+      - name: Sign the Android app
         env:
           CERT: ${{ vars.UPLOAD_CERT_SHA256 }}
           KEY_B64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
@@ -81,7 +79,7 @@ jobs:
           test "${actual^^}" = "$CERT"
           ./gradlew --no-daemon --no-configuration-cache --no-build-cache \
             "-PshipgoalVersionName=$VERSION" "-PshipgoalVersionCode=$CODE" \
-            ":app:assemble${EDITION^}Release" ":app:bundle${EDITION^}Release"
+            :app:assembleRelease :app:bundleRelease
 
       - name: Verify signed files and write checksums
         env:
@@ -89,19 +87,18 @@ jobs:
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/37.0.0"
-          package=com.uzuu.shipgoal
-          if [[ "$EDITION" == premium ]]; then package+=.premium; fi
+          package=com.uzuu.zuuzii
           mkdir dist
           apk="dist/ShipGoal-$GITHUB_REF_NAME.apk"
           aab="dist/ShipGoal-$GITHUB_REF_NAME.aab"
-          cp app/build/outputs/apk/"$EDITION"/release/*.apk "$apk"
-          cp app/build/outputs/bundle/"${EDITION}Release"/*.aab "$aab"
+          cp app/build/outputs/apk/release/*.apk "$apk"
+          cp app/build/outputs/bundle/release/*.aab "$aab"
           "$tools/apksigner" verify --print-certs "$apk" | grep -Fi "certificate SHA-256 digest: $CERT"
           "$tools/aapt" dump badging "$apk" | grep -F "package: name='$package' versionCode='$CODE' versionName='$VERSION'"
           jarsigner -verify "$aab" | grep -F 'jar verified.'
           keytool -printcert -jarfile "$aab" | tr -d ':' | grep -F "$CERT"
           printf '%s\n' "$package" "$VERSION" "$CODE" "$COMMIT" "$CERT" > dist/build.txt
-          mapping="app/build/outputs/mapping/${EDITION}Release/mapping.txt"
+          mapping="app/build/outputs/mapping/release/mapping.txt"
           if [[ -f "$mapping" ]]; then cp "$mapping" dist/; fi
           cd dist
           sha256sum *.apk *.aab > SHA256SUMS
